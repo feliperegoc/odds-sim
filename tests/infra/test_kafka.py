@@ -17,6 +17,7 @@ from oddsim.v1 import (
     common_pb2,
     market_status_pb2,
     match_event_pb2,
+    model_parameters_pb2,
     price_update_pb2,
 )
 
@@ -102,12 +103,28 @@ def _bet_decision(match_id: str) -> Message:
     )
 
 
+def _model_parameters(match_id: str) -> Message:
+    return model_parameters_pb2.ModelParameters(
+        model_name=f"test-{match_id}",
+        version="1",
+        algorithm="dixon-coles",
+        rho=-0.05,
+        pairs=[
+            model_parameters_pb2.PairRates(
+                home_team_id="a", away_team_id="b", home_rate=1.6, away_rate=1.1
+            )
+        ],
+        trained_at=_now(),
+    )
+
+
 MESSAGES: dict[str, Callable[[str], Message]] = {
     "match.events": _match_event,
     "prices.updates": _price_update,
     "markets.control": _market_status,
     "bets.placed": _bet,
     "bets.decisions": _bet_decision,
+    "models.parameters": _model_parameters,
 }
 
 
