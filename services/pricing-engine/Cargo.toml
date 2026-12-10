@@ -1,12 +1,36 @@
 [package]
 name = "pricing-engine"
-version = "0.0.0"
+version = "0.1.0"
+description = "Consumes match events, reprices every market and publishes numbered deltas"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+odds-proto = { path = "../../crates/odds-proto" }
+pricing-core = { path = "../../crates/pricing-core" }
+anyhow = "1"
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json"] }
+figment = { version = "0.10", features = ["env"] }
+hdrhistogram = { version = "7", default-features = false }
+opentelemetry = { version = "0.33", features = ["metrics", "trace"] }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["metrics", "trace", "http-proto", "reqwest-blocking-client"] }
+opentelemetry_sdk = { version = "0.33", features = ["metrics", "trace", "rt-tokio"] }
+prost = "0.14"
+prost-types = "0.14"
+rdkafka = { version = "0.40", features = ["tokio"] }
+redis = { version = "1.8", default-features = false, features = ["tokio-comp", "aio"] }
+reqwest = { version = "0.13", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+time = { version = "0.3", features = ["formatting", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal", "net"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 [dev-dependencies]
 proptest = "1"
