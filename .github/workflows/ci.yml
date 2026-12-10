@@ -45,6 +45,8 @@ jobs:
       - run: uv run ruff check .
       - run: uv run black --check .
       - run: uv run mypy
+      - name: Living docs are up to date (make docs)
+        run: uv run living-docs check
       - run: uv run pytest -m "not integration and not slow"
       - name: Statistical tests (10,000 matches per check)
         run: uv run pytest -m "slow and not integration"
