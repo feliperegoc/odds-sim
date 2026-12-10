@@ -3,7 +3,7 @@ name = "odds-sim"
 version = "0.0.0"
 description = "Workspace root for the odds-sim Python packages"
 requires-python = ">=3.12,<3.13"
-dependencies = ["feed-simulator", "odds-proto", "infra-tools", "living-docs"]
+dependencies = ["feed-simulator", "odds-proto", "infra-tools", "living-docs", "quant"]
 
 [dependency-groups]
 dev = [
@@ -30,17 +30,18 @@ package = false
 default-groups = ["dev", "infra"]
 
 [tool.uv.workspace]
-members = ["services/feed-simulator", "libs/python/*", "tools/living-docs"]
+members = ["services/feed-simulator", "libs/python/*", "tools/living-docs", "quant"]
 
 [tool.uv.sources]
 feed-simulator = { workspace = true }
 odds-proto = { workspace = true }
 infra-tools = { workspace = true }
 living-docs = { workspace = true }
+quant = { workspace = true }
 
 [tool.pytest.ini_options]
 addopts = "-ra --strict-markers --import-mode=importlib"
-testpaths = ["services", "libs", "tools", "tests"]
+testpaths = ["services", "libs", "tools", "quant", "tests"]
 markers = [
     "integration: needs local infrastructure (make up)",
     "slow: long statistical or benchmark tests",
@@ -59,7 +60,7 @@ target-version = ["py312"]
 extend-exclude = "_pb2\\.pyi?$"
 
 [tool.ruff.lint.isort]
-known-first-party = ["feed_simulator", "infra_tools", "living_docs", "oddsim", "tests"]
+known-first-party = ["feed_simulator", "infra_tools", "living_docs", "odds_quant", "oddsim", "tests"]
 
 [tool.ruff.lint.per-file-ignores]
 "libs/python/odds-proto/src/oddsim/**/*_pb2*" = ["ALL"]
@@ -67,10 +68,10 @@ known-first-party = ["feed_simulator", "infra_tools", "living_docs", "oddsim", "
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["services/feed-simulator/src", "libs/python/infra-tools/src", "tools/living-docs/src"]
+files = ["services/feed-simulator/src", "libs/python/infra-tools/src", "tools/living-docs/src", "quant/src"]
 mypy_path = ["libs/python/odds-proto/src"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["confluent_kafka", "confluent_kafka.*"]
+module = ["confluent_kafka", "confluent_kafka.*", "scipy", "scipy.*"]
 ignore_missing_imports = true
