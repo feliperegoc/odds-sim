@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+package oddsim.v1;
+
+import "google/protobuf/timestamp.proto";
+import "oddsim/v1/common.proto";
+
+// Price of one selection after margin.
+message SelectionPrice {
+  // Market the selection belongs to.
+  MarketKey market = 1;
+  // Selection inside the market (e.g. "HOME", "OVER", "YES").
+  string selection_id = 2;
+  // Fair probability, before margin, in [0, 1].
+  double probability = 3;
+  // Decimal odds after margin; at least 1.01.
+  double odds = 4;
+  // State of the market at publication time.
+  MarketState state = 5;
+}
+
+// Batch of changed prices for one match. Topic `prices.updates`, keyed by match_id.
+// Only selections that changed are included, unless `is_snapshot` is true.
+message PriceUpdate {
+  // Match identifier (UUID); also the Kafka message key.
+  string match_id = 1;
+  // Strictly increasing per match with no gaps; consumers that detect
+  // a gap must request a new snapshot.
+  uint64 sequence = 2;
+  // True when the update carries every selection of the match.
+  bool is_snapshot = 3;
+  // Changed selections.
+  repeated SelectionPrice prices = 4;
+  // Event that triggered the repricing, if any.
+  string source_event_id = 5;
+  // Creation time of the triggering event, copied for latency measurement.
+  google.protobuf.Timestamp source_event_created_at = 6;
+  // Time the engine published this update.
+  google.protobuf.Timestamp published_at = 7;
+}

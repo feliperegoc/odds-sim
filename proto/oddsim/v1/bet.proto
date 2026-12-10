@@ -1,0 +1,75 @@
+syntax = "proto3";
+
+package oddsim.v1;
+
+import "google/protobuf/timestamp.proto";
+import "oddsim/v1/common.proto";
+
+// A bet request from a client. Topic `bets.placed`, keyed by match_id.
+// Money is an integer number of minor units (e.g. cents) to avoid rounding.
+message Bet {
+  // Bet identifier (UUID).
+  string bet_id = 1;
+  // Sportsbook (B2B client) that sent the bet.
+  string client_id = 2;
+  // Bettor inside the client (pseudonymous, fake data only).
+  string bettor_id = 3;
+  // Market the bet is on.
+  MarketKey market = 4;
+  // Selection inside the market.
+  string selection_id = 5;
+  // Decimal odds the bettor saw and requested.
+  double requested_odds = 6;
+  // Stake in minor units.
+  int64 stake_minor = 7;
+  // ISO 4217 currency code of the stake.
+  string currency = 8;
+  // True when placed while the match is in play.
+  bool is_live = 9;
+  // Time the client received the bet.
+  google.protobuf.Timestamp placed_at = 10;
+}
+
+// Outcome of bet validation.
+enum BetDecisionStatus {
+  // Not set.
+  BET_DECISION_STATUS_UNSPECIFIED = 0;
+  // Bet accepted at `accepted_odds`.
+  BET_DECISION_STATUS_ACCEPTED = 1;
+  // Bet rejected; see `reason`.
+  BET_DECISION_STATUS_REJECTED = 2;
+}
+
+// Why a bet was rejected.
+enum BetRejectionReason {
+  // Not set (also used for accepted bets).
+  BET_REJECTION_REASON_UNSPECIFIED = 0;
+  // Market was suspended, including during the live acceptance delay.
+  BET_REJECTION_REASON_MARKET_SUSPENDED = 1;
+  // Market is closed, settled or voided.
+  BET_REJECTION_REASON_MARKET_NOT_OPEN = 2;
+  // Current odds moved beyond the client's tolerance.
+  BET_REJECTION_REASON_ODDS_CHANGED = 3;
+  // Stake is above the dynamic limit for the selection or bettor.
+  BET_REJECTION_REASON_STAKE_LIMIT_EXCEEDED = 4;
+  // Request is malformed or references unknown entities.
+  BET_REJECTION_REASON_INVALID_REQUEST = 5;
+}
+
+// Decision on a bet. Topic `bets.decisions`, keyed by match_id.
+message BetDecision {
+  // Bet identifier (UUID).
+  string bet_id = 1;
+  // Match identifier (UUID); also the Kafka message key.
+  string match_id = 2;
+  // Accepted or rejected.
+  BetDecisionStatus status = 3;
+  // Rejection reason; unspecified when accepted.
+  BetRejectionReason reason = 4;
+  // Odds the bet was accepted at; zero when rejected.
+  double accepted_odds = 5;
+  // Maximum stake allowed at decision time, in minor units.
+  int64 max_stake_minor = 6;
+  // Time the decision was made.
+  google.protobuf.Timestamp decided_at = 7;
+}

@@ -1,0 +1,50 @@
+syntax = "proto3";
+
+package oddsim.v1;
+
+import "google/protobuf/timestamp.proto";
+import "oddsim/v1/common.proto";
+
+// Final result of a bet.
+enum SettlementOutcome {
+  // Not set.
+  SETTLEMENT_OUTCOME_UNSPECIFIED = 0;
+  // Bet won; payout is stake times odds.
+  SETTLEMENT_OUTCOME_WON = 1;
+  // Bet lost; payout is zero.
+  SETTLEMENT_OUTCOME_LOST = 2;
+  // Push (e.g. whole-line handicap tie); stake is returned.
+  SETTLEMENT_OUTCOME_PUSH = 3;
+  // Void (abandoned match, player did not play); stake is returned.
+  SETTLEMENT_OUTCOME_VOID = 4;
+}
+
+// Why a bet was voided.
+enum VoidReason {
+  // Not set (also used for non-void outcomes).
+  VOID_REASON_UNSPECIFIED = 0;
+  // Match abandoned before the market was decided.
+  VOID_REASON_MATCH_ABANDONED = 1;
+  // Player prop where the player did not take the field.
+  VOID_REASON_PLAYER_DID_NOT_PLAY = 2;
+  // Market voided by a trader.
+  VOID_REASON_MARKET_VOIDED = 3;
+}
+
+// Settlement of one bet. Published after the match ends.
+message Settlement {
+  // Bet identifier (UUID).
+  string bet_id = 1;
+  // Match identifier (UUID).
+  string match_id = 2;
+  // Settled market.
+  MarketKey market = 3;
+  // Final outcome.
+  SettlementOutcome outcome = 4;
+  // Void reason; unspecified unless outcome is VOID.
+  VoidReason void_reason = 5;
+  // Amount returned to the bettor, in minor units.
+  int64 payout_minor = 6;
+  // Time of settlement.
+  google.protobuf.Timestamp settled_at = 7;
+}

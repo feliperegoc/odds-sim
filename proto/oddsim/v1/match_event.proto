@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+package oddsim.v1;
+
+import "google/protobuf/timestamp.proto";
+import "oddsim/v1/common.proto";
+
+// Kinds of in-play events emitted by the match feed.
+enum MatchEventType {
+  // Not set.
+  MATCH_EVENT_TYPE_UNSPECIFIED = 0;
+  // First half starts.
+  MATCH_EVENT_TYPE_KICK_OFF = 1;
+  // Goal scored by `team`, optionally by `player_id`.
+  MATCH_EVENT_TYPE_GOAL = 2;
+  // Penalty awarded to `team`.
+  MATCH_EVENT_TYPE_PENALTY_AWARDED = 3;
+  // Yellow card shown to a player of `team`.
+  MATCH_EVENT_TYPE_YELLOW_CARD = 4;
+  // Red card shown to a player of `team`.
+  MATCH_EVENT_TYPE_RED_CARD = 5;
+  // VAR review starts.
+  MATCH_EVENT_TYPE_VAR_REVIEW_STARTED = 6;
+  // VAR review ends.
+  MATCH_EVENT_TYPE_VAR_REVIEW_ENDED = 7;
+  // Corner kick for `team`.
+  MATCH_EVENT_TYPE_CORNER = 8;
+  // `player_id` comes on for `team`.
+  MATCH_EVENT_TYPE_SUBSTITUTION = 9;
+  // `team` starts a spell of pressure that raises its scoring rate.
+  MATCH_EVENT_TYPE_PRESSURE_STARTED = 10;
+  // The spell of pressure ends.
+  MATCH_EVENT_TYPE_PRESSURE_ENDED = 11;
+  // First half ends.
+  MATCH_EVENT_TYPE_HALF_TIME = 12;
+  // Second half starts.
+  MATCH_EVENT_TYPE_SECOND_HALF_STARTED = 13;
+  // Match ends normally.
+  MATCH_EVENT_TYPE_FULL_TIME = 14;
+  // Match is abandoned before the end.
+  MATCH_EVENT_TYPE_ABANDONED = 15;
+}
+
+// One event of a live match. Topic `match.events`, keyed by match_id.
+// Producers also set the Kafka header `x-created-at-ns` (Unix nanoseconds)
+// so every stage can measure latency from creation.
+message MatchEvent {
+  // Globally unique event identifier (UUID).
+  string event_id = 1;
+  // Match identifier (UUID); also the Kafka message key.
+  string match_id = 2;
+  // Strictly increasing per match, starting at 1.
+  uint64 sequence = 3;
+  // Event kind.
+  MatchEventType type = 4;
+  // Team the event refers to, when applicable.
+  Team team = 5;
+  // Player the event refers to, when applicable.
+  string player_id = 6;
+  // Elapsed match clock in seconds.
+  uint32 match_clock_seconds = 7;
+  // Home goals after this event.
+  uint32 home_score = 8;
+  // Away goals after this event.
+  uint32 away_score = 9;
+  // Wall-clock time the event happened in the simulation.
+  google.protobuf.Timestamp occurred_at = 10;
+}
