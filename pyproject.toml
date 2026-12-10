@@ -3,7 +3,7 @@ name = "odds-sim"
 version = "0.0.0"
 description = "Workspace root for the odds-sim Python packages"
 requires-python = ">=3.12,<3.13"
-dependencies = ["feed-simulator"]
+dependencies = ["feed-simulator", "odds-proto", "infra-tools"]
 
 [dependency-groups]
 dev = [
@@ -13,18 +13,29 @@ dev = [
     "ruff>=0.6",
     "black>=24",
 ]
+# Clients used by the infrastructure integration tests (make test-infra).
+infra = [
+    "confluent-kafka>=2.5",
+    "psycopg[binary]>=3.2",
+    "redis>=5.0",
+    "clickhouse-connect>=0.8",
+]
 
 [tool.uv]
 package = false
+default-groups = ["dev", "infra"]
 
 [tool.uv.workspace]
-members = ["services/feed-simulator"]
+members = ["services/feed-simulator", "libs/python/*"]
 
 [tool.uv.sources]
 feed-simulator = { workspace = true }
+odds-proto = { workspace = true }
+infra-tools = { workspace = true }
 
 [tool.pytest.ini_options]
-addopts = "-ra --strict-markers"
+addopts = "-ra --strict-markers --import-mode=importlib"
+testpaths = ["services", "libs", "tests"]
 markers = [
     "integration: needs local infrastructure (make up)",
     "slow: long statistical or benchmark tests",
@@ -40,6 +51,10 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 [tool.black]
 line-length = 100
 target-version = ["py312"]
+extend-exclude = "_pb2\\.pyi?$"
 
 [tool.ruff.lint.isort]
-known-first-party = ["feed_simulator"]
+known-first-party = ["feed_simulator", "infra_tools", "oddsim"]
+
+[tool.ruff.lint.per-file-ignores]
+"libs/python/odds-proto/src/oddsim/**/*_pb2*" = ["ALL"]
