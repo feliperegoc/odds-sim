@@ -1,0 +1,49 @@
+syntax = "proto3";
+
+package oddsim.v1;
+
+import "google/protobuf/timestamp.proto";
+import "oddsim/v1/common.proto";
+
+// Why a market changed state.
+enum MarketStatusReason {
+  // Not set.
+  MARKET_STATUS_REASON_UNSPECIFIED = 0;
+  // A goal was scored.
+  MARKET_STATUS_REASON_GOAL = 1;
+  // A penalty was awarded.
+  MARKET_STATUS_REASON_PENALTY = 2;
+  // A red card was shown.
+  MARKET_STATUS_REASON_RED_CARD = 3;
+  // A VAR review started.
+  MARKET_STATUS_REASON_VAR_REVIEW = 4;
+  // New prices were computed after a suspension.
+  MARKET_STATUS_REASON_REPRICED = 5;
+  // A trader acted manually.
+  MARKET_STATUS_REASON_MANUAL = 6;
+  // The match ended.
+  MARKET_STATUS_REASON_FULL_TIME = 7;
+  // The match was abandoned.
+  MARKET_STATUS_REASON_ABANDONED = 8;
+  // The market was settled.
+  MARKET_STATUS_REASON_SETTLED = 9;
+}
+
+// Command or notification of a market state change. Topic `markets.control`,
+// keyed by match_id.
+message MarketStatus {
+  // Match identifier (UUID); also the Kafka message key.
+  string match_id = 1;
+  // Markets affected. Empty means every market of the match.
+  repeated MarketKey markets = 2;
+  // New state.
+  MarketState state = 3;
+  // Why the state changed.
+  MarketStatusReason reason = 4;
+  // Match event that caused the change, if any.
+  string triggering_event_id = 5;
+  // Strictly increasing per match.
+  uint64 sequence = 6;
+  // Time the change was decided.
+  google.protobuf.Timestamp changed_at = 7;
+}
