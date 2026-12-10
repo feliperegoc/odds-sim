@@ -1,6 +1,6 @@
 # ADR 0005 – Capacidade, justiça por usuário e acesso de várias regiões
 
-- **Status:** proposto (aguardando decisão do usuário)
+- **Status:** aceito em 2026-12-10. Entra nas Fases 6, 11 e 12; a Fase 13 é condicional ao resultado do teste multirregião. Nada pago roda sem aprovação do custo.
 - **Data:** 2026-12-10
 
 ## Contexto

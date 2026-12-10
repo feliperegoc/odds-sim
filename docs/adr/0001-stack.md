@@ -1,6 +1,6 @@
 # ADR 0001 – Stack e ajustes para a máquina local
 
-- **Status:** proposto (aguardando aprovação da Fase 0)
+- **Status:** aceito (Fase 0 aprovada em 2026-12-09)
 - **Data:** 2026-12-09
 
 ## Contexto

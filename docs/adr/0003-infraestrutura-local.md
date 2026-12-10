@@ -1,6 +1,6 @@
 # ADR 0003 – Infraestrutura local e contratos (Fase 1)
 
-- **Status:** proposto (aguardando aprovação da Fase 1)
+- **Status:** aceito (Fase 1 aprovada em 2026-12-10)
 - **Data:** 2026-12-10
 
 ## Contexto

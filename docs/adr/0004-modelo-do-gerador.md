@@ -1,6 +1,6 @@
 # ADR 0004 – Modelo do gerador de partidas
 
-- **Status:** proposto (aguardando aprovação da Fase 2)
+- **Status:** aceito (Fase 2 aprovada em 2026-12-10)
 - **Data:** 2026-12-10
 
 ## Contexto
