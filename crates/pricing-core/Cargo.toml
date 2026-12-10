@@ -1,0 +1,23 @@
+[package]
+name = "pricing-core"
+version = "0.1.0"
+description = "Pure pricing math for every market: Poisson/Dixon-Coles score model, margins, limits"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[dev-dependencies]
+proptest = "1"
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "price_match"
+harness = false
