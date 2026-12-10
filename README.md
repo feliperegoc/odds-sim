@@ -126,6 +126,10 @@ Só entram valores medidos, cada um com a data e o comando que o reproduz.
 | Mensagens conferidas após 500 partidas a 50x. Sem perda, duplicação ou inversão de sequência por partida. | 24.438 de 24.438 | 2 | 10/12/2026 | `make test-infra` |
 | Atraso p99 sobre o horário previsto, 500 partidas a 50x. Máximo 19,7 ms; 24.438 eventos entregues, 0 perdidos. | 15,9 ms | 2 | 10/12/2026 | `uv run odds-sim --matches 500 --speed 50 --seed 2026 --json` |
 | Eventos publicados e confirmados por segundo (sem limite de velocidade). 244.070 eventos, 0 falhas. Com lz4 e linger.ms=5, 78.881 eventos/s. | 75.469 eventos/s | 2 | 10/12/2026 | `SIM_KAFKA_LINGER_MS=1 uv run odds-sim --matches 5000 --speed 0 --seed 7 --json` |
+| RPS do 1X2 do campeão (Dixon-Coles) em 6 temporadas de teste. LightGBM 0,21555; o desafiante perde com IC de 95% entre +0,00008 e +0,00188. | 0,2 (oráculo 0,21419) | 3 | 10/12/2026 | `make history && make train` |
+| Maior erro entre as 40 forças estimadas pelo Dixon-Coles (60 temporadas). Erro médio 1,5%; base 1,0% e mando de campo 1,4% do valor verdadeiro. | 3,5 % | 3 | 10/12/2026 | `uv run odds-recovery --seasons 60 --seed 2024` |
+| Memória do servidor MLflow em uso. Limite de 512 MiB; com o executor de jobs ligado passava de 1 GB. | 398 MiB | 3 | 10/12/2026 | `docker stats --no-stream` |
+| make train de ponta a ponta (lago → MLflow → Kafka e Valkey). 1,9 s dentro do pipeline; 11.376 partidas de treino e teste. | 5,1 s | 3 | 10/12/2026 | `time make train` |
 
 <!-- living-docs:end -->
 
