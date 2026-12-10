@@ -73,7 +73,7 @@ proto-lint: ## buf lint + format check
 
 proto-breaking: ## buf breaking against BUF_BASE_REF (default main)
 	@if git cat-file -e $(BUF_BASE_REF):proto/buf.yaml 2>/dev/null; then \
-	  buf breaking proto --against '.git#ref=$(BUF_BASE_REF),subdir=proto'; \
+	  buf breaking proto --against '.git#ref=$(BUF_BASE_REF),subdir=proto' && \
 	  echo "buf breaking: no breaking changes against $(BUF_BASE_REF)"; \
 	else \
 	  echo "buf breaking: $(BUF_BASE_REF) has no proto/ yet, nothing to compare"; \
