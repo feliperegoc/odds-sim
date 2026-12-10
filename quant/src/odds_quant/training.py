@@ -69,12 +69,50 @@ class EvaluationReport:
 
 
 @dataclass(frozen=True, slots=True)
+class PlayerShare:
+    """A player's share of his team's goals in the matches he played."""
+
+    player_id: str
+    team_id: str
+    share: float
+    appearances: int
+
+
+def player_shares(history: pl.DataFrame, min_appearances: int = 10) -> list[PlayerShare]:
+    """share = goals by the player / goals by his team in the matches he took part in.
+
+    Abandoned matches are skipped; players with fewer than `min_appearances` get no estimate.
+    """
+    goals: dict[tuple[str, str], int] = {}
+    team_goals: dict[tuple[str, str], int] = {}
+    appearances: dict[tuple[str, str], int] = {}
+    for row in completed(history).iter_rows(named=True):
+        for side in ("home", "away"):
+            team = row[f"{side}_id"]
+            scored = row[f"{side}_goals"]
+            for player in set(row[f"{side}_lineup"]):
+                key = (player, team)
+                appearances[key] = appearances.get(key, 0) + 1
+                team_goals[key] = team_goals.get(key, 0) + scored
+            for scorer in row[f"{side}_scorers"]:
+                goals[(scorer, team)] = goals.get((scorer, team), 0) + 1
+    shares = []
+    for (player, team), count in sorted(appearances.items()):
+        if count < min_appearances or team_goals[(player, team)] == 0:
+            continue
+        share = goals.get((player, team), 0) / team_goals[(player, team)]
+        shares.append(PlayerShare(player, team, share, count))
+    return shares
+
+
+@dataclass(frozen=True, slots=True)
 class PairTable:
     """Expected goals for every ordered pair of teams, from the winning model."""
 
     algorithm: str
     rho: float
     pairs: dict[tuple[str, str], tuple[float, float]]
+    players: tuple[PlayerShare, ...] = ()
 
     def rates(self, home: str, away: str) -> MatchRates:
         h, a = self.pairs[(home, away)]
@@ -172,10 +210,10 @@ def champion_table(history: pl.DataFrame, winner: str, config: TrainingConfig) -
                 if home != away:
                     rates = params.rates(home, away)
                     pairs[(home, away)] = (rates.home, rates.away)
-        return PairTable(CHAMPION, params.rho, pairs)
+        return PairTable(CHAMPION, params.rho, pairs, tuple(player_shares(data)))
     rows = side_rows(data, teams, config.challenger.window)
     model = Challenger(config.challenger, teams).fit(rows)
-    return PairTable(CHALLENGER, 0.0, model.pair_rates(data))
+    return PairTable(CHALLENGER, 0.0, model.pair_rates(data), tuple(player_shares(data)))
 
 
 def to_proto(
@@ -205,6 +243,12 @@ def to_proto(
         history_id=history_id,
         metrics=metrics,
         trained_at=stamp,
+        player_shares=[
+            model_parameters_pb2.PlayerScoringShare(
+                player_id=p.player_id, team_id=p.team_id, share=p.share, appearances=p.appearances
+            )
+            for p in table.players
+        ],
     )
 
 
@@ -220,6 +264,15 @@ def to_json(message: model_parameters_pb2.ModelParameters) -> dict[str, Any]:
         "history_id": message.history_id,
         "trained_at": message.trained_at.ToJsonString(),
         "metrics": dict(sorted(message.metrics.items())),
+        "player_shares": [
+            {
+                "player": p.player_id,
+                "team": p.team_id,
+                "share": p.share,
+                "appearances": p.appearances,
+            }
+            for p in message.player_shares
+        ],
         "pairs": [
             {
                 "home": p.home_team_id,
