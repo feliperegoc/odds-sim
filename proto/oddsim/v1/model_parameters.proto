@@ -16,6 +16,18 @@ message PairRates {
   double away_rate = 4;
 }
 
+// A player's share of his team's goals while he is on the pitch, estimated from history.
+message PlayerScoringShare {
+  // Player id.
+  string player_id = 1;
+  // Team the player belongs to.
+  string team_id = 2;
+  // Share of the team's goals, in [0, 1].
+  double share = 3;
+  // Matches the estimate is based on.
+  uint32 appearances = 4;
+}
+
 // Parameters published by the champion model for the pricing engine.
 // Topic `models.parameters` (compacted), keyed by model_name: the engine keeps the
 // latest version. The rates cover every ordered pair of teams, so the engine prices any
@@ -39,4 +51,6 @@ message ModelParameters {
   map<string, double> metrics = 8;
   // When training finished.
   google.protobuf.Timestamp trained_at = 9;
+  // Scoring shares for the player-to-score prop.
+  repeated PlayerScoringShare player_shares = 10;
 }
