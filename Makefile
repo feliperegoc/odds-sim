@@ -94,12 +94,14 @@ proto-breaking: ## buf breaking against BUF_BASE_REF (default main)
 	cp .env.example .env
 	@echo "created .env from .env.example"
 
-up: .env ## Start infrastructure, create topics, buckets and run migrations
-	$(COMPOSE) $(PROFILE_FLAGS) up -d --wait --wait-timeout $(UP_TIMEOUT)
+# Core first: the optional profiles (e.g. quant's MLflow) need its databases and buckets.
+up: .env ## Start infrastructure, create topics, databases, buckets and run migrations
+	$(COMPOSE) up -d --wait --wait-timeout $(UP_TIMEOUT)
 	./scripts/create-topics.sh
 	./scripts/create-databases.sh
 	uv run odds-create-buckets
 	$(MAKE) migrate-up
+	$(if $(strip $(PROFILES)),$(COMPOSE) $(PROFILE_FLAGS) up -d --wait --wait-timeout $(UP_TIMEOUT))
 
 down: ## Stop infrastructure and remove volumes
 	$(COMPOSE) --profile obs --profile quant --profile tools down --volumes --remove-orphans
