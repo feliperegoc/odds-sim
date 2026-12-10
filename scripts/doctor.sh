@@ -5,6 +5,9 @@ set -uo pipefail
 
 export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
 
+# Usable memory reported by the Docker VM (an 8 GiB allocation reports ~7.75 GiB).
+DOCKER_MIN_MEM_GB="${DOCKER_MIN_MEM_GB:-7}"
+
 RED=$'\033[31m'; GREEN=$'\033[32m'; YELLOW=$'\033[33m'; RESET=$'\033[0m'
 failures=0
 warnings=0
@@ -73,9 +76,9 @@ if docker_info="$(docker info --format '{{.NCPU}} {{.MemTotal}}' 2>/dev/null)"; 
   docker_cpus="${docker_info% *}"
   docker_mem_gb=$(( ${docker_info#* } / 1024 / 1024 / 1024 ))
   printf "  %-16s %sRUNNING%s %s CPUs, %s GB\n" "daemon" "$GREEN" "$RESET" "$docker_cpus" "$docker_mem_gb"
-  if [ "$docker_mem_gb" -lt 9 ]; then
-    printf "  %sWARN%s Docker has %s GB; the full stack needs ~10 GB (Settings > Resources).\n" \
-      "$YELLOW" "$RESET" "$docker_mem_gb"
+  if [ "$docker_mem_gb" -lt "$DOCKER_MIN_MEM_GB" ]; then
+    printf "  %sWARN%s Docker has %s GB; the core stack needs >= %s GB (Settings > Resources).\n" \
+      "$YELLOW" "$RESET" "$docker_mem_gb" "$DOCKER_MIN_MEM_GB"
     warnings=$((warnings + 1))
   fi
 else

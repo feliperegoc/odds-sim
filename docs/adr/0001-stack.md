@@ -37,9 +37,21 @@ Monorepo com três workspaces na raiz: `pyproject.toml` (uv), `Cargo.toml` (carg
   `export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"`.
 - **pnpm 12** bloqueia scripts de instalação por padrão. Liberamos só o `esbuild` (usado pelo Vitest/Vite) em `allowBuilds`, no `pnpm-workspace.yaml`.
 
-### 3. Memória: Docker Desktop com 10 GB e perfis do Compose
+### 3. Memória: Docker Desktop com 8 GB e perfis do Compose
 
-No macOS, todos os contêineres rodam dentro de uma VM Linux. Hoje essa VM tem **3,8 GB**, o que não basta. Proposta: **10 GB e 8 CPUs** para o Docker, deixando 6 GB para o macOS.
+No macOS, todos os contêineres rodam dentro de uma VM Linux. A proposta inicial era dar 10 GB a essa VM. Medimos o uso real em 2026-12-09, sem nenhum contêiner rodando:
+
+| Item                                              | Uso            |
+| ------------------------------------------------- | -------------- |
+| Kernel (wired)                                    | 2,8 GB         |
+| Google Chrome                                     | 4,9 GB         |
+| Sessões do Claude (CLI + app)                     | 1,8 GB         |
+| VS Code, Mattermost, Spotify, Docker.app e outros | ≈ 2,5 GB       |
+| Swap já em uso                                    | 5,5 GB de 7 GB |
+
+Com 10 GB para o Docker, o total passaria de 16 GB, e a troca de memória com o disco distorceria as medições de latência. **Decisão: 8 GB, 8 CPUs e 2 GB de swap** para o Docker. A VM reporta 7,75 GB utilizáveis. O `make doctor` avisa abaixo de `DOCKER_MIN_MEM_GB` (padrão 7).
+
+A stack se divide em perfis do Compose. Os perfis pesados não sobem todos ao mesmo tempo:
 
 A stack se divide em perfis do Compose, para não ligar tudo sem necessidade:
 
@@ -57,8 +69,13 @@ A stack se divide em perfis do Compose, para não ligar tudo sem necessidade:
 | núcleo    | Envoy                                            | 128 MB              | a partir da Fase 6                          |
 | `stream`  | Flink (JobManager + TaskManager)                 | 2 GB                | depende do ADR da Fase 5                    |
 | `quant`   | MLflow + Dagster                                 | 1 GB                | só sob demanda (`make train`)               |
-| **Total** | **tudo ligado**                                  | **≈ 9,4 GB**        | cabe em 10 GB com folga pequena             |
-| **Total** | **núcleo + obs**                                 | **≈ 6,4 GB**        | uso normal no dia a dia                     |
+| **Total** | **núcleo + obs**                                 | **≈ 6,4 GB**        | uso normal; cabe em 7,75 GB                 |
+| **Total** | **núcleo + obs + quant**                         | **≈ 7,4 GB**        | só durante `make train`                     |
+| **Total** | **tudo ligado**                                  | **≈ 9,4 GB**        | **não cabe**: `stream` e `quant` se excluem |
+
+Os limites da tabela são tetos. O uso real em repouso costuma ficar bem abaixo deles e é medido no checkpoint da Fase 1 (`docker stats`).
+
+**Regra para benchmarks:** feche o Chrome e outros aplicativos pesados, e confira se o swap não está crescendo (`sysctl vm.swapusage`) antes e depois. O relatório registra a pressão de memória da máquina.
 
 ### 4. Medição de latência
 
@@ -66,6 +83,7 @@ No Mac, o tráfego entre o host e a VM do Docker passa por uma camada de virtual
 
 ## Consequências
 
-- O usuário precisa aumentar a memória do Docker Desktop antes da Fase 1 (Settings → Resources).
+- O Docker Desktop foi ajustado para 8 GB, 8 CPUs e 2 GB de swap (`settings-store.json`), e o Docker foi reiniciado.
+- A Fase 5 deve dar peso extra à opção sem Flink (processamento dentro do motor ou Kafka Streams), já que o Flink (2 GB) só cabe com o perfil `quant` desligado.
 - O ARM64 é a arquitetura nativa aqui. O amd64 é validado na CI (runners `ubuntu-latest`) e com `docker buildx` a partir da Fase 1.
 - Se a Fase 5 escolher processar a suspensão dentro do próprio motor em vez do Flink, o perfil `stream` deixa de existir e sobram cerca de 2 GB.
