@@ -1,0 +1,6 @@
+pnpm-lock.yaml
+target/
+.venv/
+node_modules/
+HANDOFF.md
+CLAUDE.md
