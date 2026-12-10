@@ -1,0 +1,58 @@
+syntax = "proto3";
+
+package oddsim.v1;
+
+// Side of the pitch a participant or event belongs to.
+enum Team {
+  // Not set.
+  TEAM_UNSPECIFIED = 0;
+  // Home team.
+  TEAM_HOME = 1;
+  // Away team.
+  TEAM_AWAY = 2;
+}
+
+// Families of markets priced by the engine.
+enum MarketType {
+  // Not set.
+  MARKET_TYPE_UNSPECIFIED = 0;
+  // 1X2: home, draw, away.
+  MARKET_TYPE_MATCH_RESULT = 1;
+  // Over/under total goals; the line lives in Market.line.
+  MARKET_TYPE_TOTAL_GOALS = 2;
+  // Asian handicap applied to the home team; the line lives in Market.line.
+  MARKET_TYPE_ASIAN_HANDICAP = 3;
+  // Both teams to score: yes or no.
+  MARKET_TYPE_BOTH_TEAMS_TO_SCORE = 4;
+  // Player to score at any time; the player lives in Market.player_id.
+  MARKET_TYPE_PLAYER_TO_SCORE = 5;
+}
+
+// Lifecycle of a market. Allowed transitions:
+// OPEN -> SUSPENDED -> OPEN, OPEN -> CLOSED -> SETTLED, and any state -> VOIDED.
+enum MarketState {
+  // Not set.
+  MARKET_STATE_UNSPECIFIED = 0;
+  // Prices are published and bets are accepted.
+  MARKET_STATE_OPEN = 1;
+  // Temporarily halted; no prices are published and no bets are accepted.
+  MARKET_STATE_SUSPENDED = 2;
+  // Trading has ended; waiting for settlement.
+  MARKET_STATE_CLOSED = 3;
+  // Outcome decided and bets settled.
+  MARKET_STATE_SETTLED = 4;
+  // Cancelled; every bet on the market is void.
+  MARKET_STATE_VOIDED = 5;
+}
+
+// Identifies one market of a match.
+message MarketKey {
+  // Match the market belongs to.
+  string match_id = 1;
+  // Market family.
+  MarketType market_type = 2;
+  // Goal line or handicap (e.g. 2.5 or -1.5). Zero for markets without a line.
+  double line = 3;
+  // Player for player props. Empty for other markets.
+  string player_id = 4;
+}
