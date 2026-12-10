@@ -6,6 +6,8 @@
 #   (default) core infrastructure
 #   obs       grafana/otel-lgtm (metrics, logs, traces)
 #   quant     MLflow tracking server and model registry (built from infra/mlflow)
+#   engine    pricing engine (built from services/pricing-engine)
+#   sim       one-shot feed simulator container (docker compose run --rm feed-simulator ...)
 #   tools     one-shot utilities (database migrations)
 
 name: odds-sim
@@ -210,6 +212,48 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       object-storage: { condition: service_healthy }
+    deploy:
+      resources:
+        limits: { memory: 512M }
+
+  pricing-engine:
+    <<: *defaults
+    build: { context: ., dockerfile: services/pricing-engine/Dockerfile }
+    image: odds-sim/pricing-engine:0.1.0
+    profiles: [engine]
+    environment:
+      ENGINE_BROKERS: redpanda:9092
+      ENGINE_VALKEY_URL: redis://valkey:6379
+      ENGINE_CLICKHOUSE_URL: http://clickhouse:8123
+      ENGINE_CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      ENGINE_CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      ENGINE_OTLP_ENDPOINT: ${ENGINE_OTLP_ENDPOINT:-http://otel-lgtm:4318}
+      ENGINE_MARGIN: ${ENGINE_MARGIN:-0.06}
+      ENGINE_SOCKET_NAGLE_DISABLE: ${ENGINE_SOCKET_NAGLE_DISABLE:-true}
+      ENGINE_FETCH_WAIT_MAX_MS: ${ENGINE_FETCH_WAIT_MAX_MS:-10}
+      RUST_LOG: ${ENGINE_LOG:-info}
+    ports: ["${ENGINE_HTTP_PORT:-9100}:9100"]
+    depends_on:
+      redpanda: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+    deploy:
+      resources:
+        limits: { memory: 256M }
+
+  feed-simulator:
+    build: { context: ., dockerfile: services/feed-simulator/Dockerfile }
+    image: odds-sim/feed-simulator:0.1.0
+    profiles: [sim]
+    networks: [odds]
+    volumes: [./scripts/bench:/bench:ro]
+    environment:
+      INFRA_HOST: redpanda
+      KAFKA_EXTERNAL_PORT: "9092"
+      SIM_KAFKA_LINGER_MS: "0"
+      SIM_KAFKA_NAGLE_DISABLE: ${SIM_KAFKA_NAGLE_DISABLE:-true}
+    depends_on:
+      redpanda: { condition: service_healthy }
     deploy:
       resources:
         limits: { memory: 512M }

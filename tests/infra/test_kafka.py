@@ -19,6 +19,7 @@ from oddsim.v1 import (
     match_event_pb2,
     model_parameters_pb2,
     price_update_pb2,
+    simulator_heartbeat_pb2,
 )
 
 CREATED_AT_HEADER = "x-created-at-ns"
@@ -118,6 +119,10 @@ def _model_parameters(match_id: str) -> Message:
     )
 
 
+def _heartbeat(match_id: str) -> Message:
+    return simulator_heartbeat_pb2.SimulatorHeartbeat(run_id=match_id, sent_at=_now())
+
+
 MESSAGES: dict[str, Callable[[str], Message]] = {
     "match.events": _match_event,
     "prices.updates": _price_update,
@@ -125,6 +130,7 @@ MESSAGES: dict[str, Callable[[str], Message]] = {
     "bets.placed": _bet,
     "bets.decisions": _bet_decision,
     "models.parameters": _model_parameters,
+    "simulator.heartbeat": _heartbeat,
 }
 
 

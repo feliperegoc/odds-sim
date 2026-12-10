@@ -73,3 +73,18 @@ def test_500_matches_at_50x_lose_no_messages(settings: InfraSettings) -> None:
     assert sum(len(s) for s in ours.values()) == stats.events
     for match_id, seqs in ours.items():
         assert seqs == list(range(1, len(seqs) + 1)), f"gap/duplicate/reorder in {match_id}"
+
+
+def test_first_event_of_a_new_publisher_is_not_delayed(settings: InfraSettings) -> None:
+    """An idempotent producer waits for a producer id before its first send; the publisher
+    must warm up before events are stamped, or the first burst carries ~0.5 s of latency."""
+    from feed_simulator.domain.events import EventType, MatchEvent
+
+    publisher = KafkaEventPublisher(settings.kafka_bootstrap_servers, TOPIC, {"linger.ms": 0})
+    event = MatchEvent("e-1", f"warmup-test-{uuid.uuid4()}", 1, EventType.KICK_OFF, 0, 0, 0)
+    started = time.perf_counter()
+    publisher.publish(event, time.time_ns())
+    report = publisher.flush(10)
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    assert report.delivered == 1
+    assert elapsed_ms < 100, f"first event took {elapsed_ms:.0f} ms to be acknowledged"

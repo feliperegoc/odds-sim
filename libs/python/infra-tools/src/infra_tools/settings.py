@@ -17,6 +17,7 @@ KAFKA_TOPICS: tuple[str, ...] = (
     "bets.placed",
     "bets.decisions",
     "models.parameters",
+    "simulator.heartbeat",
 )
 
 

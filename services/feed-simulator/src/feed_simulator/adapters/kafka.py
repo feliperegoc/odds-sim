@@ -9,11 +9,12 @@ from google.protobuf.timestamp_pb2 import Timestamp
 
 from feed_simulator.domain.events import EventType, MatchEvent, Side
 from feed_simulator.ports import PublishReport
-from oddsim.v1 import common_pb2, match_event_pb2
+from oddsim.v1 import common_pb2, match_event_pb2, simulator_heartbeat_pb2
 
 CREATED_AT_HEADER: Final = "x-created-at-ns"
 SCHEMA_HEADER: Final = "x-proto-type"
 SCHEMA_NAME: Final = "oddsim.v1.MatchEvent"
+HEARTBEAT_TOPIC: Final = "simulator.heartbeat"
 
 _EVENT_TYPES: Mapping[EventType, int] = {
     event_type: match_event_pb2.MatchEventType.Value(f"MATCH_EVENT_TYPE_{event_type.value}")
@@ -52,7 +53,13 @@ def to_proto(event: MatchEvent, occurred_at_ns: int) -> match_event_pb2.MatchEve
 class KafkaEventPublisher:
     """Asynchronous, idempotent producer keyed by match_id."""
 
-    def __init__(self, bootstrap_servers: str, topic: str, extra_config: Mapping[str, Any]) -> None:
+    def __init__(
+        self,
+        bootstrap_servers: str,
+        topic: str,
+        extra_config: Mapping[str, Any],
+        run_id: str = "feed-simulator",
+    ) -> None:
         self._topic = topic
         self._producer = Producer(
             {
@@ -66,6 +73,23 @@ class KafkaEventPublisher:
         self._failed = 0
         self._produced = 0
         self.last_error: KafkaError | None = None
+        self._warm_up(run_id)
+
+    def _warm_up(self, run_id: str) -> None:
+        """Gets the connection, topic metadata and idempotent producer id ready.
+
+        Without this, the first events wait ~0.5 s in the local queue for the producer id,
+        after their creation time was stamped, and inflate the measured latency.
+        """
+        self._producer.list_topics(self._topic, timeout=10)
+        sent_at = Timestamp()
+        sent_at.GetCurrentTime()
+        heartbeat = simulator_heartbeat_pb2.SimulatorHeartbeat(run_id=run_id, sent_at=sent_at)
+        self._producer.produce(
+            HEARTBEAT_TOPIC, key=run_id.encode(), value=heartbeat.SerializeToString()
+        )
+        if self._producer.flush(10) != 0:
+            raise RuntimeError("Kafka producer did not acknowledge the warm-up heartbeat in 10 s")
 
     def publish(self, event: MatchEvent, occurred_at_ns: int) -> None:
         payload = to_proto(event, occurred_at_ns).SerializeToString()

@@ -82,7 +82,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         infra = InfraSettings()
         publisher = KafkaEventPublisher(
-            infra.kafka_bootstrap_servers, settings.topic, settings.kafka_config()
+            infra.kafka_bootstrap_servers, settings.topic, settings.kafka_config(), run_id
         )
 
     logger.info(

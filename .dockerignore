@@ -1,0 +1,14 @@
+# Keep build contexts small: no build outputs, environments or VCS data.
+target
+.venv
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/.hypothesis
+**/.ruff_cache
+.mypy_cache
+.git
+.playwright-mcp
+.env
+libs/python/odds-proto/src/oddsim/**/*_pb2.py
+libs/python/odds-proto/src/oddsim/**/*_pb2.pyi
