@@ -1,0 +1,24 @@
+# Redpanda Console: decode topics as Protobuf using the contracts in proto/.
+kafka:
+  brokers: ["redpanda:9092"]
+schemaRegistry:
+  enabled: true
+  urls: ["http://redpanda:8081"]
+serde:
+  protobuf:
+    enabled: true
+    fileSystem:
+      enabled: true
+      paths: ["/etc/protos"]
+      refreshInterval: 5m
+    mappings:
+      - topicName: match.events
+        valueProtoType: oddsim.v1.MatchEvent
+      - topicName: prices.updates
+        valueProtoType: oddsim.v1.PriceUpdate
+      - topicName: markets.control
+        valueProtoType: oddsim.v1.MarketStatus
+      - topicName: bets.placed
+        valueProtoType: oddsim.v1.Bet
+      - topicName: bets.decisions
+        valueProtoType: oddsim.v1.BetDecision
