@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package oddsim.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Expected goals for one ordered pair of teams (home first).
+message PairRates {
+  // Home team id.
+  string home_team_id = 1;
+  // Away team id.
+  string away_team_id = 2;
+  // Expected home goals over a full match.
+  double home_rate = 3;
+  // Expected away goals over a full match.
+  double away_rate = 4;
+}
+
+// Parameters published by the champion model for the pricing engine.
+// Topic `models.parameters` (compacted), keyed by model_name: the engine keeps the
+// latest version. The rates cover every ordered pair of teams, so the engine prices any
+// fixture without knowing which algorithm produced them.
+message ModelParameters {
+  // Registered model name in MLflow.
+  string model_name = 1;
+  // MLflow registered model version.
+  string version = 2;
+  // Algorithm that won the champion/challenger comparison (e.g. "dixon-coles").
+  string algorithm = 3;
+  // Dixon-Coles low-score correction applied with these rates (0 for none).
+  double rho = 4;
+  // Rates for every ordered pair of teams.
+  repeated PairRates pairs = 5;
+  // MLflow run that produced the parameters.
+  string mlflow_run_id = 6;
+  // Training data snapshot in the data lake.
+  string history_id = 7;
+  // Holdout scores of the champion (e.g. "rps_1x2").
+  map<string, double> metrics = 8;
+  // When training finished.
+  google.protobuf.Timestamp trained_at = 9;
+}
