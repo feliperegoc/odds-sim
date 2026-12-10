@@ -21,11 +21,11 @@ enum MatchEventType {
   MATCH_EVENT_TYPE_RED_CARD = 5;
   // VAR review starts.
   MATCH_EVENT_TYPE_VAR_REVIEW_STARTED = 6;
-  // VAR review ends.
+  // VAR review ends; `var_overturned` tells whether the goal was disallowed.
   MATCH_EVENT_TYPE_VAR_REVIEW_ENDED = 7;
   // Corner kick for `team`.
   MATCH_EVENT_TYPE_CORNER = 8;
-  // `player_id` comes on for `team`.
+  // `player_id` comes on for `team`, replacing `replaced_player_id`.
   MATCH_EVENT_TYPE_SUBSTITUTION = 9;
   // `team` starts a spell of pressure that raises its scoring rate.
   MATCH_EVENT_TYPE_PRESSURE_STARTED = 10;
@@ -39,6 +39,10 @@ enum MatchEventType {
   MATCH_EVENT_TYPE_FULL_TIME = 14;
   // Match is abandoned before the end.
   MATCH_EVENT_TYPE_ABANDONED = 15;
+  // Starting eleven of `team`, listed in `lineup_player_ids`.
+  MATCH_EVENT_TYPE_LINEUP_ANNOUNCED = 16;
+  // Penalty awarded to `team` was not scored.
+  MATCH_EVENT_TYPE_PENALTY_MISSED = 17;
 }
 
 // One event of a live match. Topic `match.events`, keyed by match_id.
@@ -65,4 +69,10 @@ message MatchEvent {
   uint32 away_score = 9;
   // Wall-clock time the event happened in the simulation.
   google.protobuf.Timestamp occurred_at = 10;
+  // Player leaving the pitch, for substitutions.
+  string replaced_player_id = 11;
+  // Starting eleven, for LINEUP_ANNOUNCED.
+  repeated string lineup_player_ids = 12;
+  // For VAR_REVIEW_ENDED: true when the reviewed goal was disallowed.
+  bool var_overturned = 13;
 }
