@@ -1,0 +1,975 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Simulador odds-sim</title>
+    <meta
+      name="claude:search"
+      content="Simulador interativo da arquitetura de uma plataforma de odds esportivas B2B com dados falsos. Mensagens animadas percorrem gerador, Redpanda, motor de preço, API, risco e modelos; botões forçam gol, cartão vermelho e carga. Mostra odds calculadas por Poisson, o estado de cada componente por fase e só números medidos."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      /* VOICE work: a technical diagram shown to colleagues, dense and calm
+   IDEA a railway signal box: stations on a network, tokens travelling the lines
+   PICTURE the live network with messages moving, the match and its markets beside it
+   COLOUR stone ground, black ink, white panels, brick for what is being built; message kinds keep their own four colours
+   TYPE Schibsted Grotesk 700 for titles and figures, 400 for text
+   LAYOUT laptop: controls, then the network across the full width, then three columns (match and markets | measurements and selected block | phases and log); phone: stacked, network scrolls sideways */
+      :root {
+        color-scheme: light dark;
+        --bg: light-dark(#e7e4df, #171513);
+        --panel: light-dark(#ffffff, #22201d);
+        --ink: light-dark(#141414, #efece7);
+        --muted: light-dark(#5f5a53, #a8a29a);
+        --line: light-dark(#cfcac2, #3a3631);
+        --brick: light-dark(#c8371e, #ff6a4d);
+        --event: light-dark(#d9480f, #ff8a4c);
+        --odds: light-dark(#2b8a3e, #5ccf74);
+        --bet: light-dark(#1864ab, #5fa8ff);
+        --control: light-dark(#5c636a, #9aa3ab);
+        --band: light-dark(#f6efe6, #2a2520);
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          15px/1.5 "Schibsted Grotesk",
+          system-ui,
+          sans-serif;
+        overflow-x: clip;
+      }
+      header {
+        padding: 20px max(3vw, 16px) 8px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 24px;
+        align-items: end;
+        justify-content: space-between;
+      }
+      h1 {
+        margin: 0;
+        font-size: clamp(26px, 3.2vw, 38px);
+        line-height: 1.05;
+        letter-spacing: -0.02em;
+        text-wrap: balance;
+      }
+      .sub {
+        margin: 6px 0 0;
+        color: var(--muted);
+        max-width: 68ch;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+      button,
+      select {
+        font: inherit;
+        min-height: 44px;
+        padding: 0 14px;
+        border: 1.5px solid var(--ink);
+        border-radius: 8px;
+        background: var(--panel);
+        color: var(--ink);
+        cursor: pointer;
+      }
+      button:hover {
+        background: var(--band);
+      }
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--brick);
+        outline-offset: 2px;
+      }
+      button.on {
+        background: var(--ink);
+        color: var(--panel);
+      }
+      #play {
+        background: var(--brick);
+        border-color: var(--brick);
+        color: #fff;
+        font-weight: 700;
+      }
+      main {
+        padding: 8px max(3vw, 16px) 16px;
+      }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 14px;
+      }
+      .net {
+        padding: 8px;
+      }
+      .scroll {
+        overflow-x: auto;
+      }
+      #net {
+        display: block;
+        width: 100%;
+        min-width: 820px;
+        height: auto;
+        max-height: 68vh;
+      }
+      #net text {
+        paint-order: stroke;
+        stroke: var(--panel);
+        stroke-width: 3px;
+      }
+      .node {
+        cursor: pointer;
+      }
+      .node:focus-visible rect {
+        stroke: var(--brick);
+        stroke-width: 4;
+      }
+      .keys {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 16px;
+        padding: 6px 8px 2px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .keys i {
+        display: inline-block;
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+        margin-right: 6px;
+        vertical-align: -1px;
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+        padding: 0 max(3vw, 16px) 28px;
+        align-items: start;
+      }
+      .stackv {
+        display: grid;
+        gap: 16px;
+      }
+      h2 {
+        margin: 0 0 8px;
+        font-size: 15px;
+      }
+      .score {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        align-items: center;
+        gap: 8px;
+        text-align: center;
+      }
+      .score b {
+        font-size: clamp(30px, 4vw, 44px);
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+      }
+      .team {
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .clock {
+        text-align: center;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+      }
+      th {
+        font-weight: 400;
+        color: var(--muted);
+        font-size: 13px;
+        text-align: center;
+        padding: 8px 4px 2px;
+      }
+      td {
+        padding: 5px 4px;
+        border-top: 1px solid var(--line);
+        white-space: nowrap;
+      }
+      td.o {
+        text-align: center;
+        font-weight: 700;
+        font-size: 18px;
+        font-variant-numeric: tabular-nums;
+      }
+      .sus td.o {
+        color: var(--brick);
+        text-decoration: line-through;
+      }
+      .flag {
+        color: var(--brick);
+        font-weight: 700;
+      }
+      .bb {
+        font-size: 13px;
+        color: var(--muted);
+        margin: 8px 0 0;
+      }
+      .kv {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 4px 12px;
+        font-size: 13px;
+      }
+      .kv b {
+        text-align: right;
+        white-space: nowrap;
+      }
+      .kv span {
+        color: var(--muted);
+      }
+      .todo {
+        color: var(--muted);
+        font-style: italic;
+      }
+      #detail p {
+        margin: 4px 0;
+        font-size: 14px;
+      }
+      #detail code {
+        font-size: 12.5px;
+        overflow-wrap: anywhere;
+      }
+      .badge {
+        display: inline-block;
+        font-size: 12px;
+        font-weight: 700;
+        padding: 1px 8px;
+        border-radius: 99px;
+        border: 1.5px solid currentColor;
+      }
+      .phases {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .ph {
+        font-size: 12.5px;
+        padding: 4px 9px;
+        border-radius: 6px;
+        border: 1.5px solid var(--line);
+        color: var(--muted);
+      }
+      .ph.done {
+        border-color: var(--ink);
+        color: var(--ink);
+      }
+      .ph.now {
+        border-color: var(--brick);
+        color: var(--brick);
+        font-weight: 700;
+      }
+      #log {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        font-size: 13.5px;
+      }
+      #log li {
+        padding: 5px 0;
+        border-top: 1px solid var(--line);
+      }
+      #log li:first-child {
+        border-top: 0;
+      }
+      #log em {
+        color: var(--muted);
+      }
+      .note {
+        font-size: 12.5px;
+        color: var(--muted);
+        margin: 8px 0 0;
+      }
+      @media (max-width: 1000px) {
+        .cols {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+      @media (max-width: 680px) {
+        .cols {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .node rect {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Como as peças da plataforma conversam</h1>
+        <p class="sub">
+          Uma partida falsa roda na tela. Cada bolinha é uma mensagem entre duas tecnologias; as
+          vazadas passam por peças que ainda não existem. Clique num bloco para ver o que ele faz e
+          o que já foi medido.
+        </p>
+      </div>
+      <div class="controls">
+        <button id="play" type="button">Iniciar partida</button>
+        <button id="goal" type="button">Forçar gol</button>
+        <button id="red" type="button">Cartão vermelho</button>
+        <button id="load" type="button" aria-pressed="false">Carga ×10</button>
+        <select id="speed" aria-label="Velocidade">
+          <option value="1">1 min de jogo/s</option>
+          <option value="3" selected>3 min de jogo/s</option>
+          <option value="8">8 min de jogo/s</option>
+        </select>
+      </div>
+    </header>
+    <main>
+      <section class="panel net" aria-label="Rede de componentes">
+        <div class="scroll">
+          <svg
+            id="net"
+            viewBox="0 0 1180 528"
+            role="img"
+            aria-label="Diagrama da arquitetura com mensagens animadas"
+          ></svg>
+        </div>
+        <div class="keys" id="keys"></div>
+      </section>
+    </main>
+    <div class="cols">
+      <div class="stackv">
+        <section class="panel">
+          <div class="score">
+            <span class="team" id="home"></span><b id="sc">0 x 0</b
+            ><span class="team" id="away"></span>
+          </div>
+          <div class="clock" id="clock">0'</div>
+        </section>
+        <section class="panel" id="markets">
+          <h2>Mercados <span class="flag" id="flag"></span></h2>
+          <table>
+            <tr>
+              <th>Casa</th>
+              <th>Empate</th>
+              <th>Fora</th>
+            </tr>
+            <tr>
+              <td class="o" id="o-h"></td>
+              <td class="o" id="o-d"></td>
+              <td class="o" id="o-a"></td>
+            </tr>
+            <tr>
+              <th>Mais de 2,5</th>
+              <th></th>
+              <th>Menos de 2,5</th>
+            </tr>
+            <tr>
+              <td class="o" id="o-o"></td>
+              <td></td>
+              <td class="o" id="o-u"></td>
+            </tr>
+            <tr>
+              <th>Ambas marcam</th>
+              <th></th>
+              <th>Não ambas</th>
+            </tr>
+            <tr>
+              <td class="o" id="o-y"></td>
+              <td></td>
+              <td class="o" id="o-n"></td>
+            </tr>
+          </table>
+          <p class="bb" id="bb"></p>
+          <p class="note" id="mnote"></p>
+        </section>
+      </div>
+      <div class="stackv">
+        <section class="panel">
+          <h2>Desempenho medido</h2>
+          <div class="kv" id="perf"></div>
+          <p class="note">
+            Nenhum número desta caixa é estimado: cada um vem de uma medição registrada no
+            repositório, com o comando que a reproduz.
+          </p>
+        </section>
+        <section class="panel" id="detail" aria-live="polite">
+          <h2 id="d-title">Clique num bloco</h2>
+          <div id="d-body">
+            <p>
+              Cada bloco mostra a tecnologia, a fase em que fica pronto e o que já foi medido nele.
+            </p>
+          </div>
+        </section>
+      </div>
+      <div class="stackv">
+        <section class="panel">
+          <h2>O que está acontecendo</h2>
+          <ul id="log"></ul>
+        </section>
+        <section class="panel">
+          <h2>Fases do projeto</h2>
+          <div class="phases" id="phases"></div>
+        </section>
+      </div>
+    </div>
+    <script type="application/json" id="data">
+      __DATA__
+    </script>
+    <script>
+      {
+        const DATA = JSON.parse(document.getElementById("data").textContent);
+        const NS = "http://www.w3.org/2000/svg";
+        const $ = (id) => document.getElementById(id);
+        const svg = $("net");
+        const COL = 236,
+          ROW = 128,
+          NW = 214,
+          NH = 84,
+          LEFT = 14,
+          TOP = 30;
+        const KIND = {
+          event: "var(--event)",
+          odds: "var(--odds)",
+          bet: "var(--bet)",
+          control: "var(--control)",
+        };
+        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const byId = Object.fromEntries(DATA.components.map((c) => [c.id, c]));
+        const linkOf = (a, b) => DATA.links.find((l) => l.from === a && l.to === b);
+        const box = (c) => ({ x: LEFT + c.at[0] * COL, y: TOP + c.at[1] * ROW });
+        const centre = (c) => {
+          const b = box(c);
+          return [b.x + NW / 2, b.y + NH / 2];
+        };
+        function edge(c, toward) {
+          const [cx, cy] = centre(c),
+            dx = toward[0] - cx,
+            dy = toward[1] - cy;
+          const s = Math.min(
+            dx ? NW / 2 / Math.abs(dx) : Infinity,
+            dy ? NH / 2 / Math.abs(dy) : Infinity,
+          );
+          return [cx + dx * s, cy + dy * s];
+        }
+        function seg(a, b) {
+          return [edge(byId[a], centre(byId[b])), edge(byId[b], centre(byId[a]))];
+        }
+        function el(tag, attrs, parent) {
+          const e = document.createElementNS(NS, tag);
+          for (const k in attrs) e.setAttribute(k, attrs[k]);
+          (parent || svg).appendChild(e);
+          return e;
+        }
+        function text(parent, x, y, str, attrs) {
+          const t = el("text", Object.assign({ x, y, "text-anchor": "middle" }, attrs), parent);
+          t.textContent = str;
+          return t;
+        }
+
+        // network
+        const crit = TOP + ROW - 14;
+        el("rect", { x: 4, y: crit, width: 1172, height: NH + 28, rx: 12, fill: "var(--band)" });
+        for (const l of DATA.links) {
+          const [[x1, y1], [x2, y2]] = seg(l.from, l.to);
+          el("line", {
+            x1,
+            y1,
+            x2,
+            y2,
+            stroke: KIND[l.kind],
+            "stroke-opacity": l.status === "planejado" ? 0.3 : 0.6,
+            "stroke-width": l.status === "planejado" ? 1.4 : 2.2,
+            "stroke-dasharray": l.status === "planejado" ? "5 5" : "none",
+          });
+        }
+        const dots = el("g", {});
+        const rects = {};
+        for (const c of DATA.components) {
+          const b = box(c),
+            planned = c.status === "planejado",
+            building = c.status === "em construção";
+          const g = el("g", {
+            class: "node",
+            tabindex: 0,
+            role: "button",
+            "aria-label": c.name,
+            opacity: planned ? 0.6 : 1,
+          });
+          rects[c.id] = el(
+            "rect",
+            {
+              x: b.x,
+              y: b.y,
+              width: NW,
+              height: NH,
+              rx: 10,
+              fill: "var(--panel)",
+              stroke: building ? "var(--brick)" : planned ? "var(--muted)" : "var(--ink)",
+              "stroke-width": planned ? 1.4 : 2.4,
+              "stroke-dasharray": planned || c.status === "infra pronta" ? "6 5" : "none",
+            },
+            g,
+          );
+          text(g, b.x + NW / 2, b.y + 28, c.name, {
+            "font-size": 18,
+            "font-weight": 700,
+            fill: planned ? "var(--muted)" : "var(--ink)",
+          });
+          text(g, b.x + NW / 2, b.y + 50, c.tech.length > 27 ? c.tech.slice(0, 26) + "…" : c.tech, {
+            "font-size": 14,
+            fill: "var(--muted)",
+          });
+          text(g, b.x + NW / 2, b.y + 71, "Fase " + c.phase + " · " + c.status, {
+            "font-size": 13.5,
+            "font-weight": 600,
+            fill: building ? "var(--brick)" : planned ? "var(--muted)" : "var(--ink)",
+          });
+          const show = () => detail(c);
+          g.addEventListener("click", show);
+          g.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              show();
+            }
+          });
+        }
+        $("keys").innerHTML =
+          [
+            ["event", "evento"],
+            ["odds", "odd"],
+            ["bet", "aposta"],
+            ["control", "controle, dados e telemetria"],
+          ]
+            .map(
+              ([k, label]) =>
+                '<span><i style="background:' + KIND[k] + '"></i>' + label + "</span>",
+            )
+            .join("") +
+          '<span><i style="border:2px solid var(--muted)"></i>caminho ainda planejado</span>';
+
+        function detail(c) {
+          $("d-title").textContent = c.name;
+          const body = $("d-body");
+          body.textContent = "";
+          const p1 = document.createElement("p");
+          const badge = document.createElement("span");
+          badge.className = "badge";
+          badge.style.color =
+            c.status === "em construção"
+              ? "var(--brick)"
+              : c.status === "planejado"
+                ? "var(--muted)"
+                : "var(--ink)";
+          badge.textContent = "Fase " + c.phase + " · " + c.status;
+          p1.append(badge, " " + c.tech);
+          const p2 = document.createElement("p");
+          p2.textContent = c.role;
+          const p3 = document.createElement("p");
+          const code = document.createElement("code");
+          code.textContent = c.path;
+          p3.append("No repositório: ", code);
+          body.append(p1, p2, p3);
+          const mine = DATA.metrics.filter((m) => m.component === c.id);
+          const p4 = document.createElement("p");
+          p4.textContent = mine.length
+            ? "Medido: " +
+              mine.map((m) => m.label + " = " + m.value_text + " " + m.unit).join("; ") +
+              "."
+            : "Ainda sem medição registrada.";
+          body.append(p4);
+        }
+
+        // moving messages
+        const live = [];
+        function send(from, to, cb) {
+          const l = linkOf(from, to);
+          if (!l) {
+            if (cb) cb();
+            return;
+          }
+          if (live.length > 260) {
+            if (cb) cb();
+            return;
+          }
+          const [a, b] = seg(from, to),
+            planned = l.status === "planejado";
+          const dot = el(
+            "circle",
+            {
+              r: 7.5,
+              cx: a[0],
+              cy: a[1],
+              fill: planned ? "var(--panel)" : KIND[l.kind],
+              stroke: KIND[l.kind],
+              "stroke-width": planned ? 2 : 0,
+            },
+            dots,
+          );
+          live.push({ a, b, t: 0, dot, to, cb });
+          counters.messages++;
+        }
+        function flash(id) {
+          const r = rects[id];
+          if (!r) return;
+          const w = r.getAttribute("stroke-width");
+          r.setAttribute("stroke-width", 5);
+          setTimeout(() => r.setAttribute("stroke-width", w), 160);
+        }
+        function scenario(id, hooks) {
+          const sc = DATA.scenarios.find((s) => s.id === id);
+          if (!sc) return;
+          let i = 0;
+          const next = () => {
+            if (i >= sc.steps.length) {
+              if (hooks && hooks.done) hooks.done();
+              return;
+            }
+            const st = sc.steps[i++];
+            const l = linkOf(st.from, st.to);
+            if (hooks && hooks.step && hooks.step(st) === false) return;
+            if (hooks && hooks.narrate)
+              say(
+                st.say + (l.status === "pronto" ? "" : " (" + l.status + ", Fase " + l.phase + ")"),
+              );
+            send(st.from, st.to, next);
+          };
+          next();
+        }
+
+        // match and prices
+        const F = DATA.fixture;
+        let m,
+          gH,
+          gA,
+          kH,
+          kA,
+          suspended,
+          running = false,
+          speed = 3,
+          load = false,
+          acc = 0,
+          betAcc = 0,
+          last = 0,
+          odds,
+          delta;
+        const counters = { messages: 0, accepted: 0, rejected: 0 };
+        function poisson(l) {
+          const p = [];
+          let f = 1;
+          const e = Math.exp(-l);
+          for (let k = 0; k < 11; k++) {
+            if (k) f *= k;
+            p.push((e * l ** k) / f);
+          }
+          return p;
+        }
+        function price() {
+          const r = Math.max(0, (90 - m) / 90),
+            ph = poisson(F.lambda_home * kH * r),
+            pa = poisson(F.lambda_away * kA * r);
+          let h = 0,
+            d = 0,
+            a = 0,
+            o = 0,
+            y = 0;
+          for (let i = 0; i < 11; i++)
+            for (let j = 0; j < 11; j++) {
+              const q = ph[i] * pa[j],
+                x = gH + i,
+                z = gA + j;
+              if (x > z) h += q;
+              else if (x === z) d += q;
+              else a += q;
+              if (x + z > 2) o += q;
+              if (x > 0 && z > 0) y += q;
+            }
+          odds = { h, d, a, o, u: 1 - o, y, n: 1 - y };
+        }
+        const fmt = (p) =>
+          p < F.min_probability ? "–" : Math.max(F.min_odds, 1 / (p * (1 + F.margin))).toFixed(2);
+        function rnd(l) {
+          const L = Math.exp(-l);
+          let k = 0,
+            p = 1;
+          do {
+            k++;
+            p *= Math.random();
+          } while (p > L);
+          return k - 1;
+        }
+        function betBuilder() {
+          const r = Math.max(0, (90 - m) / 90),
+            n = 4000;
+          let both = 0,
+            win = 0,
+            over = 0;
+          for (let i = 0; i < n; i++) {
+            const x = gH + rnd(F.lambda_home * kH * r),
+              z = gA + rnd(F.lambda_away * kA * r);
+            const w = x > z,
+              v = x + z > 2;
+            if (w) win++;
+            if (v) over++;
+            if (w && v) both++;
+          }
+          $("bb").textContent =
+            "BetBuilder (4.000 simulações): casa vence + mais de 2,5 paga " +
+            fmt(both / n) +
+            ". Se fossem independentes, pagaria " +
+            fmt(((win / n) * over) / n) +
+            ": a correlação muda o preço.";
+        }
+        function draw() {
+          $("sc").textContent = gH + " x " + gA;
+          $("clock").textContent = Math.min(m, 90) + "'" + (m >= 90 ? " · fim" : "");
+          for (const k of ["h", "d", "a", "o", "u", "y", "n"])
+            $("o-" + k).textContent = fmt(odds[k]);
+          $("markets").className = "panel" + (suspended ? " sus" : "");
+          $("flag").textContent = suspended ? "· suspensos" : "";
+        }
+        function say(t) {
+          const li = document.createElement("li");
+          const em = document.createElement("em");
+          em.textContent = Math.min(m, 90) + "' ";
+          li.append(em, t);
+          const log = $("log");
+          log.prepend(li);
+          while (log.children.length > 8) log.lastChild.remove();
+        }
+        function publish() {
+          price();
+          delta++;
+          draw();
+        }
+        function danger(what) {
+          say(what);
+          scenario("goal", {
+            narrate: true,
+            step: (st) => {
+              if (st.from === "live" && st.to === "engine") {
+                suspended = true;
+                draw();
+              }
+            },
+            done: () => {
+              suspended = false;
+              publish();
+              say("Mercados reabertos com o delta #" + delta + ".");
+            },
+          });
+        }
+        function goal(side) {
+          if (side === "h") gH++;
+          else gA++;
+          draw();
+          danger("Gol do " + (side === "h" ? F.home : F.away) + ".");
+        }
+        function redCard() {
+          const h = Math.random() < 0.5;
+          if (h) {
+            kH *= F.red_own;
+            kA *= F.red_opponent;
+          } else {
+            kA *= F.red_own;
+            kH *= F.red_opponent;
+          }
+          danger("Cartão vermelho para o " + (h ? F.home : F.away) + ".");
+        }
+        function bet() {
+          scenario("bet", {
+            step: (st) => {
+              if (st.from === "api" && st.to === "risk" && suspended) {
+                counters.rejected++;
+                say("Aposta recusada: mercado suspenso durante o atraso ao vivo.");
+                return false;
+              }
+              if (st.from === "risk" && st.to === "postgres") counters.accepted++;
+            },
+          });
+        }
+        function tick() {
+          m++;
+          if (m > 90) {
+            running = false;
+            $("play").textContent = "Nova partida";
+            say(
+              "Fim de jogo, " +
+                gH +
+                " x " +
+                gA +
+                ". " +
+                counters.accepted +
+                " apostas aceitas vão para a liquidação.",
+            );
+            draw();
+            return;
+          }
+          const r = Math.random();
+          if (r < (F.lambda_home * kH) / 90) goal("h");
+          else if (r < (F.lambda_home * kH + F.lambda_away * kA) / 90) goal("a");
+          else
+            scenario("event", {
+              done: () => {
+                if (!suspended) publish();
+              },
+            });
+          if (m % 10 === 0) betBuilder();
+          if (m === 45) {
+            say("Intervalo: os modelos retreinam com o histórico do data lake.");
+            scenario("train", { narrate: true });
+          }
+          draw();
+        }
+        function perf() {
+          const rows =
+            DATA.metrics.map((x) => "<span></span><b></b>").join("") +
+            '<span></span><b class="todo"></b><span></span><b></b><span></span><b></b>';
+          const box = $("perf");
+          box.innerHTML = rows;
+          const cells = box.children;
+          let i = 0;
+          for (const x of DATA.metrics) {
+            cells[i].textContent = x.label;
+            cells[i].title = x.command + " · " + x.date;
+            cells[i + 1].textContent = x.value_text + " " + x.unit;
+            i += 2;
+          }
+          cells[i].textContent = "Evento → odd publicada (p99)";
+          cells[i + 1].textContent = "a medir na Fase 4";
+          i += 2;
+          cells[i].textContent = "Mensagens animadas nesta tela";
+          cells[i + 1].id = "c-msg";
+          i += 2;
+          cells[i].textContent = "Apostas aceitas / recusadas";
+          cells[i + 1].id = "c-bets";
+        }
+        function counts() {
+          $("c-msg").textContent = counters.messages.toLocaleString("pt-BR");
+          $("c-bets").textContent = counters.accepted + " / " + counters.rejected;
+        }
+        function reset() {
+          m = 0;
+          gH = gA = 0;
+          kH = kA = 1;
+          suspended = false;
+          delta = 1000;
+          acc = betAcc = 0;
+          counters.messages = counters.accepted = counters.rejected = 0;
+          $("log").textContent = "";
+          price();
+          betBuilder();
+          draw();
+        }
+        function loop(t) {
+          const dt = Math.min(100, t - (last || t));
+          last = t;
+          if (running) {
+            acc += dt * speed;
+            while (acc >= 1000 && running) {
+              acc -= 1000;
+              tick();
+            }
+            betAcc += (dt * (load ? 20 : 2)) / 1000;
+            while (betAcc >= 1) {
+              betAcc--;
+              bet();
+            }
+          }
+          for (let i = live.length - 1; i >= 0; i--) {
+            const p = live[i];
+            p.t += reduced ? 1 : dt / 420;
+            if (p.t >= 1) {
+              p.dot.remove();
+              live.splice(i, 1);
+              flash(p.to);
+              if (p.cb) p.cb();
+            } else {
+              p.dot.setAttribute("cx", p.a[0] + (p.b[0] - p.a[0]) * p.t);
+              p.dot.setAttribute("cy", p.a[1] + (p.b[1] - p.a[1]) * p.t);
+            }
+          }
+          counts();
+          requestAnimationFrame(loop);
+        }
+
+        $("home").textContent = F.home;
+        $("away").textContent = F.away;
+        $("mnote").textContent =
+          "Odds de Poisson com as taxas da liga em YAML (" +
+          F.lambda_home.toFixed(3) +
+          " x " +
+          F.lambda_away.toFixed(3) +
+          " gols esperados), margem de " +
+          Math.round(F.margin * 100) +
+          "% pelo método proporcional, odd mínima " +
+          F.min_odds.toFixed(2) +
+          ".";
+        $("phases").innerHTML = DATA.phases
+          .map(
+            (p) =>
+              '<span class="ph ' +
+              (p.status === "aprovada" ? "done" : p.status === "em andamento" ? "now" : "") +
+              '"></span>',
+          )
+          .join("");
+        [...$("phases").children].forEach((s, i) => {
+          const p = DATA.phases[i];
+          s.textContent =
+            p.number + " · " + p.name + (p.status === "em andamento" ? " (agora)" : "");
+          s.title = p.status;
+        });
+        $("play").onclick = () => {
+          if (m > 90) reset();
+          running = !running;
+          $("play").textContent = running ? "Pausar" : "Continuar";
+          if (running && m === 0) say("Partida iniciada. O gerador começa a publicar eventos.");
+        };
+        $("goal").onclick = () => {
+          if (m < 90) goal(Math.random() < 0.5 ? "h" : "a");
+        };
+        $("red").onclick = () => {
+          if (m < 90) redCard();
+        };
+        $("load").onclick = () => {
+          load = !load;
+          $("load").classList.toggle("on", load);
+          $("load").setAttribute("aria-pressed", String(load));
+          say(load ? "Carga ×10: os clientes k6 multiplicam as apostas." : "Carga normal.");
+        };
+        $("speed").onchange = (e) => {
+          speed = Number(e.target.value);
+        };
+        perf();
+        reset();
+        detail(byId.feed);
+        requestAnimationFrame(loop);
+      }
+    </script>
+  </body>
+</html>
