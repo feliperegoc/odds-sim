@@ -67,6 +67,7 @@ check "node"           "20.0"   node --version
 check "pnpm"           "9.0"    pnpm --version
 check "k6"             "0.50"   k6 version
 check "buf"            "1.30"   buf --version
+check "protoc"         "29.0"   protoc --version
 check "terraform"      "1.6"    terraform version
 check "pre-commit"     "3.0"    pre-commit --version
 check "git"            "2.30"   git --version
