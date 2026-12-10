@@ -1,0 +1,7 @@
+BEGIN;
+DROP TABLE IF EXISTS bettors;
+DROP TABLE IF EXISTS client_catalog;
+DROP TABLE IF EXISTS clients;
+DROP TYPE IF EXISTS market_type;
+DROP TYPE IF EXISTS margin_method;
+COMMIT;
