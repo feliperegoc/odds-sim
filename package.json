@@ -1,0 +1,16 @@
+{
+  "name": "odds-sim",
+  "private": true,
+  "packageManager": "pnpm@12.28.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "pnpm -r --if-present test",
+    "lint": "prettier --check . && pnpm -r --if-present typecheck",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "prettier": "^3.3.0"
+  }
+}
