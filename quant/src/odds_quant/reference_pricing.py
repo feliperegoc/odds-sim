@@ -99,6 +99,15 @@ class MatchState:
     def goal_difference(self) -> int:
         return self.home_goals - self.away_goals
 
+    @property
+    def is_pre_match(self) -> bool:
+        """Kick-off not taken: minute 0, no goals, no cards (rates are unadjusted)."""
+        return (
+            self.minute == 0
+            and self.home_goals == self.away_goals == 0
+            and self.home_reds == self.away_reds == 0
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class LiveAdjustments:
@@ -234,11 +243,11 @@ def final_score_distribution(
 ) -> NDArray[np.float64]:
     """Matrix of the *remaining* goals; add the current score to read final scores.
 
-    The low-score correction only applies before kick-off: in play it would describe the
-    already-played part of the match.
+    The low-score correction only applies to a true pre-match state (see `is_pre_match`): in
+    play it would describe the already-played part of the match.
     """
     home, away = remaining_rates(rates, state, config.adjustments)
-    rho = rates.rho if state.minute == 0 else 0.0
+    rho = rates.rho if state.is_pre_match else 0.0
     if home == 0 and away == 0:
         matrix = np.zeros((config.max_goals + 1, config.max_goals + 1))
         matrix[0, 0] = 1.0
