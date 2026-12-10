@@ -44,6 +44,8 @@ def to_proto(event: MatchEvent, occurred_at_ns: int) -> match_event_pb2.MatchEve
         replaced_player_id=event.replaced_player_id,
         lineup_player_ids=list(event.lineup_player_ids),
         var_overturned=event.var_overturned,
+        home_team_id=event.home_team_id,
+        away_team_id=event.away_team_id,
     )
 
 

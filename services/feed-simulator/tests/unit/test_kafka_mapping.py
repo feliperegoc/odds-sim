@@ -24,6 +24,8 @@ def test_fields_survive_serialization() -> None:
         player_id="b-16",
         replaced_player_id="b-08",
         var_overturned=False,
+        home_team_id="team-a",
+        away_team_id="team-b",
     )
     wire = match_event_pb2.MatchEvent.FromString(
         to_proto(event, 1_700_000_000_123_456_789).SerializeToString()
@@ -34,6 +36,7 @@ def test_fields_survive_serialization() -> None:
     assert (wire.home_score, wire.away_score) == (2, 1)
     assert (wire.player_id, wire.replaced_player_id) == ("b-16", "b-08")
     assert wire.occurred_at.ToNanoseconds() == 1_700_000_000_123_456_789
+    assert (wire.home_team_id, wire.away_team_id) == ("team-a", "team-b")
 
 
 def test_lineup_and_var_fields() -> None:

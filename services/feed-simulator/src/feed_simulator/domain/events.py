@@ -52,3 +52,5 @@ class MatchEvent:
     replaced_player_id: str = ""
     lineup_player_ids: tuple[str, ...] = field(default=())
     var_overturned: bool = False
+    home_team_id: str = ""
+    away_team_id: str = ""

@@ -319,6 +319,8 @@ class MatchSimulator:
                 replaced_player_id=replaced_player_id,
                 lineup_player_ids=lineup_player_ids,
                 var_overturned=var_overturned,
+                home_team_id=self._teams[Side.HOME].team.id,
+                away_team_id=self._teams[Side.AWAY].team.id,
             )
         )
 
