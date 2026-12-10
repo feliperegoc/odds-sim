@@ -12,25 +12,32 @@ CARGO ?= $(firstword $(wildcard /opt/homebrew/opt/rustup/bin/cargo $(HOME)/.carg
 
 COMPOSE ?= docker compose
 SCENARIO ?=
+# Compose profiles started by `make up` (empty for core only, e.g. in CI).
+PROFILES ?= obs
+PROFILE_FLAGS := $(foreach p,$(PROFILES),--profile $(p))
+UP_TIMEOUT ?= 120
+BUF_BASE_REF ?= main
 
 .PHONY: help doctor setup lint fmt test test-py test-rs test-ts test-all \
-        up down test-infra e2e bench load report sim train
+        proto proto-lint proto-breaking up down ps migrate-up migrate-down \
+        test-infra check-images e2e bench load report sim train
 
 help: ## List available targets
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
-	  awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | \
+	  awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
 
 doctor: ## Check required tools, versions and machine specs
 	@./scripts/doctor.sh
 
 setup: ## Install all dependencies and git hooks
+	buf generate
 	uv sync
 	pnpm install --frozen-lockfile
 	$(CARGO) fetch
 	pre-commit install
 
 # ---------------------------------------------------------------- quality
-lint: ## Run every linter (ruff, black, clippy, rustfmt, prettier, tsc)
+lint: proto-lint ## Run every linter (buf, ruff, black, clippy, rustfmt, prettier, tsc)
 	uv run ruff check .
 	uv run black --check .
 	$(CARGO) fmt --all -- --check
@@ -55,18 +62,51 @@ test-rs:
 test-ts:
 	pnpm test
 
-test-all: test ## Everything: fast, integration, e2e and benchmarks
-	@echo "integration, e2e and benchmark suites are added from phase 1 onward"
+test-all: test test-infra ## Everything: fast, integration, e2e and benchmarks
 
-# ---------------------------------------------------------------- infra (phase 1+)
-up: ## Start local infrastructure
-	@echo "not implemented yet: arrives in phase 1" && exit 1
+# ---------------------------------------------------------------- contracts
+proto: ## Generate code from proto/ (buf generate)
+	buf generate
 
-down: ## Stop local infrastructure and remove volumes
-	@echo "not implemented yet: arrives in phase 1" && exit 1
+proto-lint: ## buf lint + format check
+	cd proto && buf lint && buf format --diff --exit-code
 
-test-infra: ## Integration tests against local infrastructure
-	@echo "not implemented yet: arrives in phase 1" && exit 1
+proto-breaking: ## buf breaking against BUF_BASE_REF (default main)
+	@if git cat-file -e $(BUF_BASE_REF):proto/buf.yaml 2>/dev/null; then \
+	  buf breaking proto --against '.git#ref=$(BUF_BASE_REF),subdir=proto'; \
+	  echo "buf breaking: no breaking changes against $(BUF_BASE_REF)"; \
+	else \
+	  echo "buf breaking: $(BUF_BASE_REF) has no proto/ yet, nothing to compare"; \
+	fi
+
+# ---------------------------------------------------------------- infra
+.env:
+	cp .env.example .env
+	@echo "created .env from .env.example"
+
+up: .env ## Start infrastructure, create topics, buckets and run migrations
+	$(COMPOSE) $(PROFILE_FLAGS) up -d --wait --wait-timeout $(UP_TIMEOUT)
+	./scripts/create-topics.sh
+	uv run odds-create-buckets
+	$(MAKE) migrate-up
+
+down: ## Stop infrastructure and remove volumes
+	$(COMPOSE) --profile obs --profile tools down --volumes --remove-orphans
+
+ps: ## Show service status
+	$(COMPOSE) $(PROFILE_FLAGS) ps
+
+migrate-up: ## Apply all Postgres migrations
+	$(COMPOSE) run --rm migrate up
+
+migrate-down: ## Revert all Postgres migrations
+	$(COMPOSE) run --rm migrate down -all
+
+test-infra: ## Integration tests against the running infrastructure (make up first)
+	uv run pytest -m integration tests/infra
+
+check-images: ## Verify every compose image ships linux/amd64 and linux/arm64
+	./scripts/check-image-platforms.sh
 
 sim: ## Run the match generator (MATCHES=, SPEED=)
 	@echo "not implemented yet: arrives in phase 2" && exit 1
