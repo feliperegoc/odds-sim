@@ -12,6 +12,10 @@ dev = [
     "hypothesis>=6",
     "ruff>=0.6",
     "black>=24",
+    "mypy>=1.11",
+    "types-pyyaml>=6.0",
+    "types-protobuf>=5.27",
+    "boto3-stubs[s3]>=1.35",
 ]
 # Clients used by the infrastructure integration tests (make test-infra).
 infra = [
@@ -54,7 +58,18 @@ target-version = ["py312"]
 extend-exclude = "_pb2\\.pyi?$"
 
 [tool.ruff.lint.isort]
-known-first-party = ["feed_simulator", "infra_tools", "oddsim"]
+known-first-party = ["feed_simulator", "infra_tools", "oddsim", "tests"]
 
 [tool.ruff.lint.per-file-ignores]
 "libs/python/odds-proto/src/oddsim/**/*_pb2*" = ["ALL"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["services/feed-simulator/src", "libs/python/infra-tools/src"]
+mypy_path = ["libs/python/odds-proto/src"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["confluent_kafka", "confluent_kafka.*"]
+ignore_missing_imports = true
