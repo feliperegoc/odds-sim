@@ -1,6 +1,6 @@
 # ADR 0002 – Convenções de código, parâmetros e arquitetura
 
-- **Status:** proposto (aguardando aprovação da Fase 0)
+- **Status:** aceito (Fase 0 aprovada em 2026-12-09)
 - **Data:** 2026-12-09
 
 ## Contexto

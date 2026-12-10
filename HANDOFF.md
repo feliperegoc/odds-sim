@@ -380,3 +380,13 @@ Comece pela **Fase 0**. Antes de criar qualquer arquivo, confirme em uma mensage
 4. qualquer ponto deste plano que pareça inviável na máquina.
 
 Depois, execute a Fase 0 e envie o checkpoint.
+
+---
+
+## 10. Adendos aprovados durante a execução
+
+| Data | Adendo | Onde está |
+|---|---|---|
+| 2026-12-10 | Medição de latência por usuário, teste de ruptura (`ws-ramp`), curva de capacidade, teste a partir de 3 regiões (custo aprovado antes) e Fase 13 condicional com gateways de borda por região. | `docs/adr/0005-carga-e-multirregiao.md` |
+| 2026-12-10 | Fase 3 inclui um modelo desafiante de ML (LightGBM) comparado ao Dixon-Coles no MLflow por log-loss, RPS e calibração; o vencedor publica os parâmetros. ML também no risco (Fase 7). | `docs/adr/0006-machine-learning.md` |
+| 2026-12-10 | README vivo: diagrama animado e simulador interativo gerados de um único manifesto da arquitetura, atualizados a cada fase e conferidos na CI. | `docs/adr/0007-readme-vivo.md` |

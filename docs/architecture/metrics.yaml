@@ -1,0 +1,86 @@
+# Measured numbers only (ADR 0007). Every entry says when it was measured, by which
+# command, and in which phase. Nothing here is estimated. From phase 11 on, `make report`
+# writes these entries.
+
+metrics:
+  - id: feed_throughput
+    component: feed
+    label: Eventos publicados e confirmados por segundo (sem limite de velocidade)
+    value: 75469
+    unit: eventos/s
+    measured_on: 2026-12-10
+    phase: 2
+    command: SIM_KAFKA_LINGER_MS=1 uv run odds-sim --matches 5000 --speed 0 --seed 7 --json
+    note: 244.070 eventos, 0 falhas. Com lz4 e linger.ms=5, 78.881 eventos/s.
+  - id: feed_schedule_lag_p99
+    component: feed
+    label: Atraso p99 sobre o horário previsto, 500 partidas a 50x
+    value: 15.9
+    unit: ms
+    measured_on: 2026-12-10
+    phase: 2
+    command: uv run odds-sim --matches 500 --speed 50 --seed 2026 --json
+    note: Máximo 19,7 ms; 24.438 eventos entregues, 0 perdidos.
+  - id: feed_lossless
+    component: redpanda
+    label: Mensagens conferidas após 500 partidas a 50x
+    value: 24438
+    unit: de 24.438
+    measured_on: 2026-12-10
+    phase: 2
+    command: make test-infra
+    note: Sem perda, duplicação ou inversão de sequência por partida.
+  - id: infra_up
+    component: redpanda
+    label: make up até todos os serviços healthy (imagens em cache)
+    value: 14
+    unit: s
+    measured_on: 2026-12-09
+    phase: 1
+    command: make down && make up
+    note: Na CI, baixando as imagens, 70 a 101 s.
+  - id: infra_memory
+    component: obs
+    label: Memória da stack inteira em repouso
+    value: 1663
+    unit: MiB
+    measured_on: 2026-12-09
+    phase: 1
+    command: docker stats --no-stream
+    note: Teto somado dos limites, cerca de 5,3 GB.
+  - id: dc_recovery_max_error
+    component: quant
+    label: Maior erro entre as 40 forças estimadas pelo Dixon-Coles (60 temporadas)
+    value: 3.5
+    unit: "%"
+    measured_on: 2026-12-10
+    phase: 3
+    command: uv run odds-recovery --seasons 60 --seed 2024
+    note: Erro médio 1,5%; base 1,0% e mando de campo 1,4% do valor verdadeiro.
+  - id: champion_rps
+    component: quant
+    label: RPS do 1X2 do campeão (Dixon-Coles) em 6 temporadas de teste
+    value: 0.21458
+    unit: (oráculo 0,21419)
+    measured_on: 2026-12-10
+    phase: 3
+    command: make history && make train
+    note: LightGBM 0,21555; o desafiante perde com IC de 95% entre +0,00008 e +0,00188.
+  - id: train_seconds
+    component: quant
+    label: make train de ponta a ponta (lago → MLflow → Kafka e Valkey)
+    value: 5.1
+    unit: s
+    measured_on: 2026-12-10
+    phase: 3
+    command: time make train
+    note: 1,9 s dentro do pipeline; 11.376 partidas de treino e teste.
+  - id: mlflow_memory
+    component: quant
+    label: Memória do servidor MLflow em uso
+    value: 398
+    unit: MiB
+    measured_on: 2026-12-10
+    phase: 3
+    command: docker stats --no-stream
+    note: Limite de 512 MiB; com o executor de jobs ligado passava de 1 GB.

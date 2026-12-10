@@ -27,6 +27,16 @@ jobs:
       - run: make proto-breaking BUF_BASE_REF=origin/main
       - run: make check-images
 
+  images:
+    name: Images (build Dockerfiles for linux/amd64 and linux/arm64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build infra/mlflow for both platforms
+        run: docker buildx build --platform linux/amd64,linux/arm64 infra/mlflow
+
   python:
     name: Python (ruff, black, mypy, pytest)
     runs-on: ubuntu-latest
@@ -45,6 +55,8 @@ jobs:
       - run: uv run ruff check .
       - run: uv run black --check .
       - run: uv run mypy
+      - name: Living docs are up to date (make docs)
+        run: uv run living-docs check
       - run: uv run pytest -m "not integration and not slow"
       - name: Statistical tests (10,000 matches per check)
         run: uv run pytest -m "slow and not integration"
@@ -95,17 +107,17 @@ jobs:
       - name: make up (timed)
         run: |
           start=$(date +%s)
-          make up
+          make up PROFILES="obs quant"
           echo "make up took $(( $(date +%s) - start ))s"
       - run: make test-infra
       - name: Service status and memory
         if: always()
         run: |
-          docker compose --profile obs ps
+          docker compose --profile obs --profile quant ps
           docker stats --no-stream
       - name: Logs on failure
         if: failure()
-        run: docker compose --profile obs logs --tail 100
+        run: docker compose --profile obs --profile quant logs --tail 100
       - name: make down
         if: always()
         run: make down

@@ -9,18 +9,22 @@ PARTITIONS="${TOPIC_PARTITIONS:-6}"
 REPLICAS="${TOPIC_REPLICAS:-1}"
 RETENTION_MS="${TOPIC_RETENTION_MS:-604800000}" # 7 days
 
+# name:cleanup.policy — compacted topics keep only the latest message per key.
 TOPICS=(
-  match.events
-  prices.updates
-  markets.control
-  bets.placed
-  bets.decisions
+  match.events:delete
+  prices.updates:delete
+  markets.control:delete
+  bets.placed:delete
+  bets.decisions:delete
+  models.parameters:compact
 )
 
 existing="$($COMPOSE exec -T redpanda rpk topic list --format json | python3 -c \
   'import json,sys; print("\n".join(t["name"] for t in json.load(sys.stdin)))')"
 
-for topic in "${TOPICS[@]}"; do
+for entry in "${TOPICS[@]}"; do
+  topic="${entry%%:*}"
+  policy="${entry##*:}"
   if grep -qx "$topic" <<<"$existing"; then
     echo "topic $topic: exists"
     continue
@@ -29,6 +33,6 @@ for topic in "${TOPICS[@]}"; do
     --partitions "$PARTITIONS" \
     --replicas "$REPLICAS" \
     --topic-config "retention.ms=$RETENTION_MS" \
-    --topic-config "cleanup.policy=delete" >/dev/null
-  echo "topic $topic: created ($PARTITIONS partitions)"
+    --topic-config "cleanup.policy=$policy" >/dev/null
+  echo "topic $topic: created ($PARTITIONS partitions, $policy)"
 done

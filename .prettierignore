@@ -5,3 +5,6 @@ node_modules/
 HANDOFF.md
 CLAUDE.md
 libs/python/odds-proto/src/oddsim/**/*_pb2*
+docs/simulator/index.html
+docs/architecture/flow.svg
+README.md

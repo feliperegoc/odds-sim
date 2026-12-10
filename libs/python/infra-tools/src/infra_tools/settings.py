@@ -16,6 +16,7 @@ KAFKA_TOPICS: tuple[str, ...] = (
     "markets.control",
     "bets.placed",
     "bets.decisions",
+    "models.parameters",
 )
 
 
@@ -48,6 +49,7 @@ class InfraSettings(BaseSettings):
     s3_buckets: str = "datalake,mlflow-artifacts"
 
     grafana_port: int = Field(default=3000, gt=0, lt=65536)
+    mlflow_port: int = Field(default=5050, gt=0, lt=65536)
     otlp_http_port: int = Field(default=4318, gt=0, lt=65536)
 
     @computed_field  # type: ignore[prop-decorator]
@@ -59,6 +61,11 @@ class InfraSettings(BaseSettings):
     @property
     def s3_endpoint_url(self) -> str:
         return f"http://{self.infra_host}:{self.s3_port}"
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def mlflow_tracking_uri(self) -> str:
+        return f"http://{self.infra_host}:{self.mlflow_port}"
 
     @cached_property
     def bucket_names(self) -> tuple[str, ...]:
