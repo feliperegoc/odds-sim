@@ -17,10 +17,14 @@ PROFILES ?= obs
 PROFILE_FLAGS := $(foreach p,$(PROFILES),--profile $(p))
 UP_TIMEOUT ?= 120
 BUF_BASE_REF ?= main
+MATCHES ?= 10
+SPEED ?= 10
+SEED ?= 42
+MINUTES ?=
 
 .PHONY: help doctor setup lint fmt test test-py test-rs test-ts test-all \
         proto proto-lint proto-breaking up down ps migrate-up migrate-down \
-        test-infra check-images e2e bench load report sim train
+        test-infra test-slow typecheck check-images e2e bench load report sim train
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -37,9 +41,10 @@ setup: ## Install all dependencies and git hooks
 	pre-commit install
 
 # ---------------------------------------------------------------- quality
-lint: proto-lint ## Run every linter (buf, ruff, black, clippy, rustfmt, prettier, tsc)
+lint: proto-lint ## Run every linter (buf, ruff, black, mypy, clippy, rustfmt, prettier, tsc)
 	uv run ruff check .
 	uv run black --check .
+	uv run mypy
 	$(CARGO) fmt --all -- --check
 	$(CARGO) clippy --workspace --all-targets -- -D warnings
 	pnpm lint
@@ -56,13 +61,16 @@ test: test-py test-rs test-ts ## Fast tests (unit + property)
 test-py:
 	uv run pytest -m "not integration and not slow"
 
+test-slow: ## Slow tests (statistical checks over 10,000 matches)
+	uv run pytest -m "slow and not integration"
+
 test-rs:
 	$(CARGO) test --workspace
 
 test-ts:
 	pnpm test
 
-test-all: test test-infra ## Everything: fast, integration, e2e and benchmarks
+test-all: test test-slow test-infra ## Everything: fast, slow, integration, e2e, benchmarks
 
 # ---------------------------------------------------------------- contracts
 proto: ## Generate code from proto/ (buf generate)
@@ -108,8 +116,11 @@ test-infra: ## Integration tests against the running infrastructure (make up fir
 check-images: ## Verify every compose image ships linux/amd64 and linux/arm64
 	./scripts/check-image-platforms.sh
 
-sim: ## Run the match generator (MATCHES=, SPEED=)
-	@echo "not implemented yet: arrives in phase 2" && exit 1
+sim: ## Run the match generator (MATCHES=, SPEED=, SEED=, MINUTES=)
+	uv run odds-sim --matches $(MATCHES) --speed $(SPEED) --seed $(SEED) $(if $(MINUTES),--minutes $(MINUTES))
+
+typecheck: ## mypy --strict on Python sources
+	uv run mypy
 
 train: ## Train models and publish parameters
 	@echo "not implemented yet: arrives in phase 3" && exit 1
