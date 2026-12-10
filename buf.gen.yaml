@@ -1,0 +1,9 @@
+# Code generation for every language. Run with `make proto`.
+version: v2
+inputs:
+  - directory: proto
+plugins:
+  - protoc_builtin: python
+    out: libs/python/odds-proto/src
+  - protoc_builtin: pyi
+    out: libs/python/odds-proto/src

@@ -39,3 +39,7 @@ test-results/
 !.vscode/extensions.json
 *.log
 mlruns/
+
+# generated protobuf code (make proto)
+libs/python/odds-proto/src/oddsim/**/*_pb2.py
+libs/python/odds-proto/src/oddsim/**/*_pb2.pyi
