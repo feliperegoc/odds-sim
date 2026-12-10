@@ -1,0 +1,67 @@
+# Fake league used by the match generator. Every name here is invented.
+#
+# Expected goals per 90 minutes:
+#   home: base_goals_per_90 * home_advantage * home.attack * away.defense
+#   away: base_goals_per_90 * away.attack * home.defense
+# `defense` above 1.0 means the team concedes more than average.
+#
+# Any field of `rules` can be omitted to use the default from MatchRules.
+
+rules:
+  minutes: 90
+  base_goals_per_90: 1.30
+  home_advantage: 1.25
+  penalties_per_90: 0.12
+  penalty_conversion: 0.78
+  var_review_probability: 0.12
+  var_overturn_probability: 0.30
+  yellow_cards_per_90: 1.9
+  red_cards_per_90: 0.06
+  red_card_own_multiplier: 0.75
+  red_card_opponent_multiplier: 1.20
+  corners_per_90: 5.0
+  pressure_starts_per_90: 4.0
+  pressure_duration_minutes: 5
+  pressure_multiplier: 1.6
+  max_substitutions: 5
+  substitution_window: [46, 88]
+  abandonment_probability: 0.002
+
+squad_template:
+  starters: { GK: 1, DF: 4, MF: 4, FW: 2 }
+  bench: { GK: 1, DF: 2, MF: 2, FW: 2 }
+  scoring_weights: { GK: 0.0, DF: 0.15, MF: 0.35, FW: 1.0 }
+
+teams:
+  - {
+      id: porto-azul,
+      name: Porto Azul FC,
+      attack: 1.35,
+      defense: 0.75,
+      players: { 9: { name: Teodoro Lins, scoring_weight: 1.8 } },
+    }
+  - { id: vale-verde, name: Vale Verde EC, attack: 1.25, defense: 0.80 }
+  - { id: serra-alta, name: Serra Alta SC, attack: 1.20, defense: 0.85 }
+  - { id: rio-claro-do-sul, name: Rio Claro do Sul, attack: 1.15, defense: 0.90 }
+  - { id: atletico-mirante, name: Atletico Mirante, attack: 1.10, defense: 0.90 }
+  - { id: uniao-das-dunas, name: Uniao das Dunas, attack: 1.05, defense: 0.95 }
+  - { id: ferroviaria-leste, name: Ferroviaria Leste, attack: 1.05, defense: 1.00 }
+  - {
+      id: aurora-fc,
+      name: Aurora FC,
+      attack: 1.00,
+      defense: 0.95,
+      players: { 10: { scoring_weight: 0.9 } },
+    }
+  - { id: lagoa-funda, name: Lagoa Funda AC, attack: 1.00, defense: 1.00 }
+  - { id: cruzeiro-do-norte, name: Cruzeiro do Norte, attack: 1.00, defense: 1.05 }
+  - { id: estrela-polar, name: Estrela Polar, attack: 0.95, defense: 1.00 }
+  - { id: pedra-branca, name: Pedra Branca EC, attack: 0.95, defense: 1.05 }
+  - { id: industrial-sul, name: Industrial Sul, attack: 0.95, defense: 1.10 }
+  - { id: marinheiros, name: Marinheiros FC, attack: 0.90, defense: 1.05 }
+  - { id: campo-largo, name: Campo Largo SC, attack: 0.90, defense: 1.10 }
+  - { id: bandeirantes-oeste, name: Bandeirantes Oeste, attack: 0.90, defense: 1.15 }
+  - { id: ventania, name: Ventania AC, attack: 0.85, defense: 1.10 }
+  - { id: colina-dourada, name: Colina Dourada, attack: 0.85, defense: 1.15 }
+  - { id: santa-brisa, name: Santa Brisa FC, attack: 0.80, defense: 1.20 }
+  - { id: operario-central, name: Operario Central, attack: 0.75, defense: 1.25 }
