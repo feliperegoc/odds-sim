@@ -72,6 +72,15 @@ check "terraform"      "1.6"    terraform version
 check "pre-commit"     "3.0"    pre-commit --version
 check "git"            "2.30"   git --version
 
+if [ "$os" = "Darwin" ]; then
+  if [ -f "$(brew --prefix 2>/dev/null)/opt/libomp/lib/libomp.dylib" ]; then
+    printf "  %-16s %sOK%s      (OpenMP for LightGBM)\n" "libomp" "$GREEN" "$RESET"
+  else
+    printf "  %-16s %sMISSING%s (brew install libomp; needed by LightGBM)\n" "libomp" "$RED" "$RESET"
+    failures=$((failures + 1))
+  fi
+fi
+
 echo "== Docker daemon"
 if docker_info="$(docker info --format '{{.NCPU}} {{.MemTotal}}' 2>/dev/null)"; then
   docker_cpus="${docker_info% *}"
