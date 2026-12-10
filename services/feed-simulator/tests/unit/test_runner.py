@@ -6,8 +6,10 @@ from feed_simulator.adapters.clock import FakeClock, SystemClock
 from feed_simulator.adapters.memory import InMemoryPublisher
 from feed_simulator.app.config import DEFAULT_LEAGUE_PATH, load_league
 from feed_simulator.app.runner import NS_PER_SECOND, plan_fixtures, run_matches
-from feed_simulator.domain.events import EventType
+from feed_simulator.domain.events import EventType, MatchEvent
 from feed_simulator.domain.models import League
+from feed_simulator.domain.rng import Rng
+from feed_simulator.domain.simulator import MatchSimulator
 
 
 def test_fixtures_are_deterministic_and_never_pair_a_team_with_itself(league: League) -> None:
@@ -35,9 +37,10 @@ def test_events_are_published_at_clock_divided_by_speed(league: League) -> None:
     assert stats.events == len(publisher.published) > 0
     for event, occurred_at_ns in publisher.published:
         assert occurred_at_ns == start + int(event.clock_seconds * NS_PER_SECOND / 50)
-    # A 90-minute match at 50x lasts 108 s of wall time. FakeClock does not model
-    # concurrent sleepers, so schedule lag is only checked with the real clock below.
+    # A 90-minute match at 50x lasts 108 s of wall time, and with a virtual clock every
+    # event goes out exactly on time.
     assert stats.wall_seconds == league.rules.minutes * 60 / 50
+    assert max(stats.schedule_lag_ms) == 0.0
 
 
 def test_stats_count_every_match_outcome(league: League) -> None:
@@ -70,3 +73,35 @@ def test_real_clock_keeps_schedule() -> None:
     )
     assert 1.2 <= stats.wall_seconds < 1.5
     assert stats.lag_percentile(0.99) < 20.0, f"p99 lag {stats.lag_percentile(0.99):.2f} ms"
+
+
+def test_synchronized_bursts_stay_on_schedule() -> None:
+    """500 matches kick off together: ~1,500 events share clock 0 and ~1,000 share half
+    time. Publishing a burst must not pay a coroutine wake-up per event."""
+    short = load_league(DEFAULT_LEAGUE_PATH, minutes_override=2)
+    fixtures = plan_fixtures(short, 500, seed=2026, run_id="bursts")
+    stats = asyncio.run(
+        run_matches(fixtures, short.rules, InMemoryPublisher(), SystemClock(), speed=50)
+    )
+    assert stats.lag_percentile(0.99) < 10.0, f"p99 lag {stats.lag_percentile(0.99):.2f} ms"
+
+
+def test_lookahead_does_not_change_events(league: League) -> None:
+    """Simulating ahead during idle time publishes exactly what a direct run produces."""
+    fixtures = plan_fixtures(league, 30, seed=11, run_id="lookahead")
+    for lookahead in (0, 120, 10_000):
+        publisher = InMemoryPublisher()
+        asyncio.run(
+            run_matches(
+                fixtures, league.rules, publisher, FakeClock(), speed=50,
+                lookahead_seconds=lookahead,
+            )
+        )  # fmt: skip
+        by_match: dict[str, list[MatchEvent]] = {}
+        for event, _ in publisher.published:
+            by_match.setdefault(event.match_id, []).append(event)
+        for fixture in fixtures:
+            direct = MatchSimulator(
+                fixture.match_id, fixture.home, fixture.away, league.rules, Rng(fixture.seed)
+            ).run()
+            assert by_match[fixture.match_id] == direct, f"lookahead={lookahead}"
