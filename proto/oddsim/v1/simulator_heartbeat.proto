@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package oddsim.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Liveness message of a feed simulator. Topic `simulator.heartbeat`, keyed by run_id.
+// The simulator also sends one before its first event and waits for the acknowledgement,
+// so the producer's connection and producer id are ready before events are timestamped.
+message SimulatorHeartbeat {
+  // Run identifier of the simulator process.
+  string run_id = 1;
+  // Time the heartbeat was sent.
+  google.protobuf.Timestamp sent_at = 2;
+}
