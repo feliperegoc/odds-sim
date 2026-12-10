@@ -28,7 +28,7 @@ jobs:
       - run: make check-images
 
   python:
-    name: Python (ruff, black, pytest)
+    name: Python (ruff, black, mypy, pytest)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,7 +44,10 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run black --check .
+      - run: uv run mypy
       - run: uv run pytest -m "not integration and not slow"
+      - name: Statistical tests (10,000 matches per check)
+        run: uv run pytest -m "slow and not integration"
 
   rust:
     name: Rust (rustfmt, clippy, cargo test)
@@ -76,7 +79,7 @@ jobs:
   infra:
     name: Infrastructure integration (make up, make test-infra)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

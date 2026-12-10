@@ -1,9 +1,20 @@
 [project]
 name = "feed-simulator"
-version = "0.0.0"
+version = "0.1.0"
 description = "Fake football match generator that publishes events to Redpanda"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "odds-proto",
+    "infra-tools",
+    "confluent-kafka>=2.5",
+    "pydantic>=2.8",
+    "pydantic-settings>=2.4",
+    "pyyaml>=6.0",
+]
+
+[project.scripts]
+odds-sim = "feed_simulator.app.cli:main"
+odds-sim-calibrate = "feed_simulator.app.calibration:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -11,3 +22,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/feed_simulator"]
+
+[tool.uv.sources]
+odds-proto = { workspace = true }
+infra-tools = { workspace = true }
