@@ -7,6 +7,11 @@ REQUIRED=(amd64 arm64)
 status=0
 
 while read -r image; do
+  if [[ "$image" == odds-sim/* ]]; then
+    # Built from a Dockerfile in this repo; the CI "images" job builds it for both platforms.
+    printf "%-50s built here (CI builds linux/amd64 + linux/arm64)\n" "$image"
+    continue
+  fi
   archs="$(docker manifest inspect "$image" | python3 -c '
 import json, sys
 manifest = json.load(sys.stdin)
