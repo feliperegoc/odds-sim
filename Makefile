@@ -21,10 +21,12 @@ MATCHES ?= 10
 SPEED ?= 10
 SEED ?= 42
 MINUTES ?=
+SEASONS ?= 30
+HISTORY_SEED ?= 2024
 
 .PHONY: help doctor setup lint fmt test test-py test-rs test-ts test-all \
         proto proto-lint proto-breaking up down ps migrate-up migrate-down \
-        test-infra test-slow typecheck docs docs-check check-images e2e bench load report sim train
+        test-infra test-slow typecheck docs docs-check check-images history e2e bench load report sim train
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -95,11 +97,12 @@ proto-breaking: ## buf breaking against BUF_BASE_REF (default main)
 up: .env ## Start infrastructure, create topics, buckets and run migrations
 	$(COMPOSE) $(PROFILE_FLAGS) up -d --wait --wait-timeout $(UP_TIMEOUT)
 	./scripts/create-topics.sh
+	./scripts/create-databases.sh
 	uv run odds-create-buckets
 	$(MAKE) migrate-up
 
 down: ## Stop infrastructure and remove volumes
-	$(COMPOSE) --profile obs --profile tools down --volumes --remove-orphans
+	$(COMPOSE) --profile obs --profile quant --profile tools down --volumes --remove-orphans
 
 ps: ## Show service status
 	$(COMPOSE) $(PROFILE_FLAGS) ps
@@ -128,8 +131,12 @@ docs-check: ## Fail if the rendered docs are out of date
 typecheck: ## mypy --strict on Python sources
 	uv run mypy
 
-train: ## Train models and publish parameters
-	@echo "not implemented yet: arrives in phase 3" && exit 1
+history: ## Simulate match history into the data lake (SEASONS=, SEED=)
+	uv run odds-history --seasons $(SEASONS) --seed $(HISTORY_SEED)
+
+train: ## Train, compare and register models in MLflow, publish the champion's parameters
+	$(COMPOSE) --profile quant up -d --wait mlflow
+	uv run odds-train
 
 e2e: ## Simulate a full match and check the outcome
 	@echo "not implemented yet: arrives in phase 4" && exit 1
