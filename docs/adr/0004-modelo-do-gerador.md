@@ -20,6 +20,13 @@ O conflito é este: se a pressão e os vermelhos alterarem a taxa, a média de g
 7. **Os testes estatísticos ficam fora da suíte rápida** (`slow`): 9 configurações × 10.000 partidas levam cerca de 33 s. Eles rodam no `make test-all` e num passo próprio da CI.
 8. **O gerador ainda não tem imagem Docker.** Por enquanto ele roda no host. A imagem multi-arquitetura vem na Fase 4, quando o caminho crítico precisar rodar inteiro dentro da rede do Compose (ADR 0001).
 
+9. **Agendador único com simulação adiantada.** A primeira versão tinha uma corrotina por partida. No teste de 500 partidas a 50×, o atraso p99 em relação ao horário previsto ficou entre 54 e 72 ms. A causa estava nas rajadas sincronizadas: as 500 partidas começam juntas, então cerca de 1.500 eventos caem no instante 0 e cerca de 1.000 no intervalo.
+   - **Hipótese inicial, errada em parte:** o custo de acordar uma corrotina por evento. Trocar tudo por um agendador único, com uma fila de prioridade por horário previsto, quase não mudou o p99 (de 36 para 35 ms, medido sem Kafka).
+   - **Causa medida:** cerca de 5 µs por evento num laço contínuo, quase tudo simulando o próximo minuto. Dentro das rajadas o custo sobe para cerca de 33 µs por evento, porque o processo passa a maior parte do tempo dormindo e o Mac reduz o clock da CPU.
+   - **Correção:** usar o tempo ocioso entre eventos para simular adiantado, até `lookahead_seconds` (padrão de 120 s de jogo) à frente da agenda. Na hora da rajada sobra só publicar. Um teste garante que os eventos publicados são idênticos aos da simulação direta.
+   - **Resultado com Kafka, 500 partidas a 50×:** p99 de 15,9 ms e máximo de 19,7 ms (antes, entre 54 e 72 ms). Sem Kafka, o p99 cai de 35 para 6,4 ms.
+   - **Ponto de atenção:** esse atraso é do gerador, em relação ao horário previsto de cada evento. A latência do caminho crítico não depende dele, porque é medida a partir do header `x-created-at-ns`, gravado na hora da publicação.
+
 ## Consequências
 
 - A tabela esperado × simulado é gerada por `uv run odds-sim-calibrate` e não precisa de edição manual.
