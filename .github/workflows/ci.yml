@@ -9,13 +9,38 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  PROTOC_VERSION: "36.2"
+
 jobs:
+  contracts:
+    name: Contracts (buf lint, buf breaking, image platforms)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: bufbuild/buf-action@v1
+        with:
+          setup_only: true
+      - run: make proto-lint
+      - run: make proto-breaking BUF_BASE_REF=origin/main
+      - run: make check-images
+
   python:
     name: Python (ruff, black, pytest)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+      - uses: bufbuild/buf-action@v1
+        with:
+          setup_only: true
+      - uses: arduino/setup-protoc@v3
+        with:
+          version: ${{ env.PROTOC_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - run: buf generate
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run black --check .
@@ -47,3 +72,37 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm test
+
+  infra:
+    name: Infrastructure integration (make up, make test-infra)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: bufbuild/buf-action@v1
+        with:
+          setup_only: true
+      - uses: arduino/setup-protoc@v3
+        with:
+          version: ${{ env.PROTOC_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - run: buf generate
+      - run: uv sync --frozen
+      - name: make up (timed)
+        run: |
+          start=$(date +%s)
+          make up
+          echo "make up took $(( $(date +%s) - start ))s"
+      - run: make test-infra
+      - name: Service status and memory
+        if: always()
+        run: |
+          docker compose --profile obs ps
+          docker stats --no-stream
+      - name: Logs on failure
+        if: failure()
+        run: docker compose --profile obs logs --tail 100
+      - name: make down
+        if: always()
+        run: make down
