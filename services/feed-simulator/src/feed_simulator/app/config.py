@@ -34,6 +34,9 @@ class SimulatorSettings(BaseSettings):
     kafka_linger_ms: int = Field(default=1, ge=0, le=1000)
     kafka_compression: Literal["none", "lz4", "zstd", "snappy", "gzip"] = "none"
     flush_timeout_seconds: float = Field(default=30.0, gt=0)
+    lookahead_seconds: int = Field(
+        default=120, ge=0, description="match-clock seconds simulated ahead of the schedule"
+    )
 
     @field_validator("speed")
     @classmethod

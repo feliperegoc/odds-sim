@@ -95,7 +95,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     stats = asyncio.run(
         run_matches(
             fixtures, league.rules, publisher, SystemClock(), settings.speed,
-            settings.flush_timeout_seconds,
+            settings.flush_timeout_seconds, settings.lookahead_seconds,
         )
     )  # fmt: skip
     result = summary(stats, settings, run_id)
