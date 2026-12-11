@@ -175,7 +175,10 @@ services:
       - "${GRAFANA_PORT:-3000}:3000"
       - "${OTLP_GRPC_PORT:-4317}:4317"
       - "${OTLP_HTTP_PORT:-4318}:4318"
-    volumes: [otel-lgtm-data:/data]
+    volumes:
+      - otel-lgtm-data:/data
+      - ./infra/otel/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/odds-sim.yaml:ro
+      - ./infra/otel/dashboards:/otel-lgtm/odds-sim-dashboards:ro
     healthcheck:
       test:
         [
