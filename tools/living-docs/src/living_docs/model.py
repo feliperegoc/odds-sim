@@ -181,3 +181,20 @@ def load_metrics(path: Path, system: System) -> Metrics:
         if metric.phase > system.current_phase:
             raise ValueError(f"metric {metric.id!r} comes from a future phase")
     return metrics
+
+
+def format_value(value: float) -> str:
+    """Brazilian number format that keeps the measured precision.
+
+    Integers get thousands separators (75.469); decimals keep up to 5 significant digits
+    (0,21458; 5,82); tiny values use scientific notation (7,6e-11).
+    """
+    if value == int(value) and abs(value) >= 1:
+        return f"{int(value):,}".replace(",", ".")
+    if value != 0 and abs(value) < 1e-3:
+        mantissa, exponent = f"{value:.1e}".split("e")
+        return f"{mantissa.replace('.', ',')}e{int(exponent)}"
+    text = f"{value:.5g}"
+    whole, _, fraction = text.partition(".")
+    whole = f"{int(whole):,}".replace(",", ".") if whole.lstrip("-").isdigit() else whole
+    return whole + ("," + fraction if fraction else "")

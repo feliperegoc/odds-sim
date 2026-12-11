@@ -849,7 +849,7 @@
         function perf() {
           const rows =
             DATA.metrics.map((x) => "<span></span><b></b>").join("") +
-            '<span></span><b class="todo"></b><span></span><b></b><span></span><b></b>';
+            "<span></span><b></b><span></span><b></b>";
           const box = $("perf");
           box.innerHTML = rows;
           const cells = box.children;
@@ -860,9 +860,7 @@
             cells[i + 1].textContent = x.value_text + " " + x.unit;
             i += 2;
           }
-          cells[i].textContent = "Evento → odd publicada (p99)";
-          cells[i + 1].textContent = "a medir na Fase 4";
-          i += 2;
+
           cells[i].textContent = "Mensagens animadas nesta tela";
           cells[i + 1].id = "c-msg";
           i += 2;

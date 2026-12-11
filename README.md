@@ -126,10 +126,15 @@ Só entram valores medidos, cada um com a data e o comando que o reproduz.
 | Mensagens conferidas após 500 partidas a 50x. Sem perda, duplicação ou inversão de sequência por partida. | 24.438 de 24.438 | 2 | 10/12/2026 | `make test-infra` |
 | Atraso p99 sobre o horário previsto, 500 partidas a 50x. Máximo 19,7 ms; 24.438 eventos entregues, 0 perdidos. | 15,9 ms | 2 | 10/12/2026 | `uv run odds-sim --matches 500 --speed 50 --seed 2026 --json` |
 | Eventos publicados e confirmados por segundo (sem limite de velocidade). 244.070 eventos, 0 falhas. Com lz4 e linger.ms=5, 78.881 eventos/s. | 75.469 eventos/s | 2 | 10/12/2026 | `SIM_KAFKA_LINGER_MS=1 uv run odds-sim --matches 5000 --speed 0 --seed 7 --json` |
-| RPS do 1X2 do campeão (Dixon-Coles) em 6 temporadas de teste. LightGBM 0,21555; o desafiante perde com IC de 95% entre +0,00008 e +0,00188. | 0,2 (oráculo 0,21419) | 3 | 10/12/2026 | `make history && make train` |
+| RPS do 1X2 do campeão (Dixon-Coles) em 6 temporadas de teste. LightGBM 0,21555; o desafiante perde com IC de 95% entre +0,00008 e +0,00188. | 0,21458 (oráculo 0,21419) | 3 | 10/12/2026 | `make history && make train` |
 | Maior erro entre as 40 forças estimadas pelo Dixon-Coles (60 temporadas). Erro médio 1,5%; base 1,0% e mando de campo 1,4% do valor verdadeiro. | 3,5 % | 3 | 10/12/2026 | `uv run odds-recovery --seasons 60 --seed 2024` |
 | Memória do servidor MLflow em uso. Limite de 512 MiB; com o executor de jobs ligado passava de 1 GB. | 398 MiB | 3 | 10/12/2026 | `docker stats --no-stream` |
 | make train de ponta a ponta (lago → MLflow → Kafka e Valkey). 1,9 s dentro do pipeline; 11.376 partidas de treino e teste. | 5,1 s | 3 | 10/12/2026 | `time make train` |
+| Um salto produtor → Redpanda → consumidor, p99, sem carga (3 rodadas). p50 0,27 a 0,30 ms; máximo até 55 ms com o host sob pressão de memória. | 3,36 ms (pior rodada; melhor 1,15) | 4 | 11/12/2026 | `docker compose --profile sim run --rm --entrypoint python feed-simulator /bench/broker_baseline.py` |
+| Evento criado → odd confirmada pelo broker, p99 (100 partidas a 10x, dentro do Compose). p50 1,54 ms; meta p99 < 2 ms não atingida neste Mac (5,8 GB de swap; um salto pelo broker já tem p99 de 1,1 a 3,4 ms). | 5,82 ms | 4 | 11/12/2026 | `make bench-latency MATCHES=100 SPEED=10 SEED=42` |
+| Dentro do motor (consumido → publicação enfileirada), p99. p50 0,07 ms; 4.402 atualizações, 108.707 cotações, 0 descartes. | 0,3 ms | 4 | 11/12/2026 | `make bench-latency MATCHES=100 SPEED=10 SEED=42` |
+| Maior diferença Rust × Python em 10.000 estados (330.000 seleções). Probabilidades sempre; odds das seleções publicadas. | 7,6e-11 (tolerância 1e-6) | 4 | 10/12/2026 | `make test-parity` |
+| Cálculo isolado dos 16 mercados de uma partida ao vivo (criterion). Meta 200 µs; power 6,0 µs e Shin 5,7 µs. | 3,23 µs | 4 | 10/12/2026 | `make bench` |
 
 <!-- living-docs:end -->
 

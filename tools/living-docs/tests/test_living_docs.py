@@ -161,3 +161,14 @@ def test_committed_docs_are_up_to_date() -> None:
 
 def test_render_all_covers_three_files() -> None:
     assert set(render_all(PATHS)) == {PATHS.readme, PATHS.svg, PATHS.simulator}
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [(75469, "75.469"), (14, "14"), (5.82, "5,82"), (3.5, "3,5"), (0.21458, "0,21458"),
+     (7.6e-11, "7,6e-11"), (1663, "1.663")],
+)  # fmt: skip
+def test_measured_values_keep_their_precision(value: float, text: str) -> None:
+    from living_docs.model import format_value
+
+    assert format_value(value) == text

@@ -84,3 +84,48 @@ metrics:
     phase: 3
     command: docker stats --no-stream
     note: Limite de 512 MiB; com o executor de jobs ligado passava de 1 GB.
+  - id: engine_event_to_publish_p99
+    component: engine
+    label: Evento criado → odd confirmada pelo broker, p99 (100 partidas a 10x, dentro do Compose)
+    value: 5.82
+    unit: ms
+    measured_on: 2026-12-11
+    phase: 4
+    command: make bench-latency MATCHES=100 SPEED=10 SEED=42
+    note: p50 1,54 ms; meta p99 < 2 ms não atingida neste Mac (5,8 GB de swap; um salto pelo broker já tem p99 de 1,1 a 3,4 ms).
+  - id: engine_internal_p99
+    component: engine
+    label: Dentro do motor (consumido → publicação enfileirada), p99
+    value: 0.30
+    unit: ms
+    measured_on: 2026-12-11
+    phase: 4
+    command: make bench-latency MATCHES=100 SPEED=10 SEED=42
+    note: p50 0,07 ms; 4.402 atualizações, 108.707 cotações, 0 descartes.
+  - id: pricing_core_bench
+    component: engine
+    label: Cálculo isolado dos 16 mercados de uma partida ao vivo (criterion)
+    value: 3.23
+    unit: µs
+    measured_on: 2026-12-10
+    phase: 4
+    command: make bench
+    note: Meta 200 µs; power 6,0 µs e Shin 5,7 µs.
+  - id: parity_worst_gap
+    component: engine
+    label: Maior diferença Rust × Python em 10.000 estados (330.000 seleções)
+    value: 0.000000000076
+    unit: (tolerância 1e-6)
+    measured_on: 2026-12-10
+    phase: 4
+    command: make test-parity
+    note: Probabilidades sempre; odds das seleções publicadas.
+  - id: broker_round_trip_p99
+    component: redpanda
+    label: Um salto produtor → Redpanda → consumidor, p99, sem carga (3 rodadas)
+    value: 3.36
+    unit: ms (pior rodada; melhor 1,15)
+    measured_on: 2026-12-11
+    phase: 4
+    command: docker compose --profile sim run --rm --entrypoint python feed-simulator /bench/broker_baseline.py
+    note: p50 0,27 a 0,30 ms; máximo até 55 ms com o host sob pressão de memória.

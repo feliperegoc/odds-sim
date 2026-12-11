@@ -26,7 +26,7 @@ HISTORY_SEED ?= 2024
 
 .PHONY: help doctor setup lint fmt test test-py test-rs test-ts test-all \
         proto proto-lint proto-breaking up down ps migrate-up migrate-down \
-        test-infra test-slow test-parity typecheck docs docs-check check-images history e2e bench load report sim train
+        test-infra test-slow test-parity typecheck docs docs-check check-images history bench-latency engine-up e2e bench load report sim train
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -64,7 +64,7 @@ test-py:
 	uv run pytest -m "not integration and not slow and not parity"
 
 test-parity: ## Rust pricing core against the Python reference on 10,000 states
-	uv run pytest -m parity -s -q
+	uv run pytest quant/tests/test_parity.py -m parity -s -q
 
 test-slow: ## Slow tests (statistical checks over 10,000 matches)
 	uv run pytest -m "slow and not integration"
@@ -146,8 +146,14 @@ train: ## Train, compare and register models in MLflow, publish the champion's p
 e2e: ## Simulate a full match and check the outcome
 	@echo "not implemented yet: arrives in phase 4" && exit 1
 
-bench: ## Benchmarks (criterion, pytest-benchmark)
-	@echo "not implemented yet: arrives in phase 4" && exit 1
+bench: ## Criterion benchmarks of the pricing core
+	$(CARGO) bench -p pricing-core --bench price_match
+
+bench-latency: ## Critical-path latency inside compose (MATCHES=, SPEED=, SEED=, MINUTES=)
+	MATCHES=$(MATCHES) SPEED=$(SPEED) SEED=$(SEED) MINUTES=$(MINUTES) ./scripts/bench/latency.sh
+
+engine-up: ## Build and start the pricing engine (profile engine)
+	$(COMPOSE) --profile engine up -d --build --wait pricing-engine
 
 load: ## k6 load tests (SCENARIO=<name>)
 	@echo "not implemented yet: arrives in phase 6" && exit 1

@@ -1,6 +1,6 @@
 """The generated part of README.md, kept between two markers."""
 
-from living_docs.model import KIND_LABELS, Metrics, PhaseStatus, Status, System
+from living_docs.model import KIND_LABELS, Metrics, PhaseStatus, Status, System, format_value
 
 START_MARKER = "<!-- living-docs:start -->"
 GENERATED_NOTICE = "<!-- Gerado por `make docs` a partir de docs/architecture. Não edite à mão. -->"
@@ -21,12 +21,6 @@ PHASE_MARK = {
 
 def _cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ")
-
-
-def _number(value: float) -> str:
-    if value == int(value):
-        return f"{int(value):,}".replace(",", ".")
-    return f"{value:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
 def render_section(system: System, metrics: Metrics) -> str:
@@ -111,8 +105,8 @@ def render_section(system: System, metrics: Metrics) -> str:
     for m in sorted(metrics.metrics, key=lambda m: (m.phase, m.id)):
         note = f" {m.note}" if m.note else ""
         out.append(
-            f"| {_cell(m.label)}.{_cell(note)} | {_number(m.value)} {_cell(m.unit)} | {m.phase} "
-            f"| {m.measured_on.strftime('%d/%m/%Y')} | `{_cell(m.command)}` |"
+            f"| {_cell(m.label)}.{_cell(note)} | {format_value(m.value)} {_cell(m.unit)} "
+            f"| {m.phase} | {m.measured_on.strftime('%d/%m/%Y')} | `{_cell(m.command)}` |"
         )
     out += ["", END_MARKER]
     return "\n".join(out)
