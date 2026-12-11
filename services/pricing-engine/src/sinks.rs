@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use odds_proto::Timestamp;
 use odds_proto::v1::{MarketType, PriceUpdate};
-use prost_types::Timestamp;
 use time::OffsetDateTime;
 use time::macros::format_description;
 use tokio::sync::mpsc;

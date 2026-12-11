@@ -12,12 +12,12 @@
 use std::collections::HashMap;
 
 use live_control::{Reason, Signal, Transition};
+use odds_proto::Timestamp;
 use odds_proto::v1::{
     EngineCheckpoint, MarketKey, MarketState, MarketStatus, MarketStatusReason, MatchEvent,
     ModelParameters, PriceUpdate, SelectionPrice,
 };
 use pricing_core::{MarketType, PricingConfig};
-use prost_types::Timestamp;
 
 use crate::book::{Applied, BookError, MatchBook, Quote, market_state, signal_of};
 use crate::params::ModelStore;

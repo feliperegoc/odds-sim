@@ -445,7 +445,7 @@ fn the_reopening_is_stamped_after_the_repriced_snapshot() {
     let goal = event(4, MatchEventType::Goal, Team::Home, 600, (1, 0));
     let mut before = Vec::new();
     let out = engine.handle_event(&goal, None, 0, advancing, |s| before.push(s));
-    let stamp = |t: &prost_types::Timestamp| t.seconds * 1_000_000_000 + i64::from(t.nanos);
+    let stamp = |t: &odds_proto::Timestamp| t.seconds * 1_000_000_000 + i64::from(t.nanos);
     let suspended = stamp(before[0].changed_at.as_ref().unwrap());
     let repriced = stamp(out.update.as_ref().unwrap().published_at.as_ref().unwrap());
     let reopened = stamp(out.statuses_after[0].changed_at.as_ref().unwrap());
