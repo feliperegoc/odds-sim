@@ -46,4 +46,7 @@ message MarketStatus {
   uint64 sequence = 6;
   // Time the change was decided.
   google.protobuf.Timestamp changed_at = 7;
+  // Who decided it (e.g. "pricing-engine", "trading-console"); a service ignores its own
+  // commands when it reads the topic back.
+  string origin = 8;
 }
