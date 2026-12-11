@@ -1028,6 +1028,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "odds-book"
+version = "0.1.0"
+dependencies = [
+ "odds-proto",
+ "pbjson-types",
+ "proptest",
+ "thiserror",
+]
+
+[[package]]
 name = "odds-proto"
 version = "0.1.0"
 dependencies = [
@@ -1290,6 +1300,7 @@ dependencies = [
  "figment",
  "hdrhistogram",
  "live-control",
+ "odds-book",
  "odds-proto",
  "opentelemetry",
  "opentelemetry-otlp",

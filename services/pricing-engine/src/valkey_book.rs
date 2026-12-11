@@ -19,10 +19,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use odds_proto::v1::{MarketState, MarketStatus, MarketType, PriceUpdate, SelectionPrice};
+use odds_book::format::{self, selection_field, selection_value, state_name};
+use odds_proto::v1::{MarketState, MarketStatus, PriceUpdate};
 
-/// Prefix of the Valkey key of a match.
-pub const KEY_PREFIX: &str = "odds:book:";
+/// Prefix of the Valkey key of a match (the layout lives in `odds_book::format`).
+pub use odds_book::format::KEY_PREFIX;
 
 /// One atomic write: optionally delete the key, then set these fields.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,34 +50,6 @@ struct CachedMatch {
 #[derive(Debug, Default)]
 pub struct BookCache {
     matches: HashMap<String, CachedMatch>,
-}
-
-fn market_name(value: i32) -> &'static str {
-    MarketType::try_from(value)
-        .map_or("MARKET_TYPE_UNSPECIFIED", |m| m.as_str_name())
-        .trim_start_matches("MARKET_TYPE_")
-}
-
-/// Field name of a selection.
-pub fn selection_field(price: &SelectionPrice) -> Option<String> {
-    let m = price.market.as_ref()?;
-    Some(format!(
-        "{}|{}|{}|{}",
-        market_name(m.market_type),
-        m.line,
-        m.player_id,
-        price.selection_id
-    ))
-}
-
-/// Value of a selection; `f64` Display is the shortest text that parses back to the same bits.
-pub fn selection_value(price: &SelectionPrice) -> String {
-    format!(
-        "{};{};{}",
-        price.probability,
-        price.odds,
-        u8::from(price.withdrawn)
-    )
 }
 
 fn timestamp_ns(status: &MarketStatus) -> i64 {
@@ -174,17 +147,17 @@ impl BookCache {
                     .collect()
             };
             fields.sort();
-            let state = MarketState::try_from(entry.state)
-                .unwrap_or(MarketState::Unspecified)
-                .as_str_name();
             fields.extend([
-                ("_sequence".to_owned(), entry.sequence.to_string()),
-                ("_valid".to_owned(), u8::from(entry.valid).to_string()),
-                ("_state".to_owned(), state.to_owned()),
-                ("_state_at_ns".to_owned(), entry.state_at_ns.to_string()),
+                (format::SEQUENCE.to_owned(), entry.sequence.to_string()),
+                (format::VALID.to_owned(), u8::from(entry.valid).to_string()),
+                (format::STATE.to_owned(), state_name(entry.state).to_owned()),
+                (
+                    format::STATE_AT_NS.to_owned(),
+                    entry.state_at_ns.to_string(),
+                ),
             ]);
             writes.push(MatchWrite {
-                key: format!("{KEY_PREFIX}{match_id}"),
+                key: format::key(match_id),
                 replace: entry.replace,
                 fields,
             });
@@ -204,6 +177,8 @@ impl BookCache {
 
 #[cfg(test)]
 mod tests {
+    use odds_proto::v1::{MarketType, SelectionPrice};
+
     use super::*;
     use odds_proto::Timestamp;
     use odds_proto::v1::MarketKey;
