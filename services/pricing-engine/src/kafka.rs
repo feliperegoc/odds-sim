@@ -136,9 +136,10 @@ fn assign(
     consumer: &BaseConsumer,
     config: &EngineConfig,
     resume: &HashMap<i32, i64>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Vec<i32>> {
     let mut list = TopicPartitionList::new();
-    for partition in partitions_of(consumer, &config.events_topic)? {
+    let events = partitions_of(consumer, &config.events_topic)?;
+    for &partition in &events {
         let offset = resume
             .get(&partition)
             .map_or(Offset::End, |o| Offset::Offset(*o));
@@ -151,7 +152,7 @@ fn assign(
         list.add_partition_offset(&config.params_topic, partition, Offset::Beginning)?;
     }
     consumer.assign(&list)?;
-    Ok(())
+    Ok(events)
 }
 
 fn send(producer: &EngineProducer, topic: &str, key: &str, bytes: &[u8], stages: Stages) {
@@ -204,7 +205,7 @@ pub fn run(
     let checkpoints = read_checkpoints(config)?;
     let mut next_offsets: HashMap<i32, i64> = HashMap::new();
     for (partition, checkpoint) in &checkpoints {
-        engine.restore(checkpoint);
+        engine.restore(checkpoint, now_ns());
         next_offsets.insert(*partition, checkpoint.next_offset);
     }
     tracing::info!(
@@ -225,7 +226,7 @@ pub fn run(
         )
         .create()
         .context("creating consumer")?;
-    assign(&consumer, config, &next_offsets)?;
+    let event_partitions = assign(&consumer, config, &next_offsets)?;
     let producer: EngineProducer = ClientConfig::new()
         .set("bootstrap.servers", &config.brokers)
         .set("linger.ms", "0")
@@ -244,9 +245,15 @@ pub fn run(
     let mut published = 0u64;
     let mut checkpoints_written = 0u64;
     let mut last_status = now_ns();
+    // One partition per slot, in turn, and only if it changed: the pause on this thread is
+    // a fraction of a full checkpoint and idle partitions cost nothing.
+    let slots = i64::try_from(event_partitions.len().max(1)).unwrap_or(1);
+    let checkpoint_slot =
+        i64::try_from(config.checkpoint_interval_ms).unwrap_or(1_000) * 1_000_000 / slots;
+    let idle_ttl = i64::try_from(config.idle_match_ttl_s).unwrap_or(10_800) * 1_000_000_000;
     let mut last_checkpoint = now_ns();
-    let checkpoint_every =
-        i64::try_from(config.checkpoint_interval_ms).unwrap_or(1_000) * 1_000_000;
+    let mut last_eviction = now_ns();
+    let mut rotation = 0usize;
 
     while !stop.load(Ordering::Relaxed) {
         if let Some(polled) = consumer.poll(Duration::from_millis(100)) {
@@ -326,9 +333,13 @@ pub fn run(
             }
         }
         let now = now_ns();
-        if now - last_checkpoint >= checkpoint_every {
-            for (partition, next_offset) in &next_offsets {
-                let checkpoint = engine.checkpoint(*partition, *next_offset, now);
+        if now - last_checkpoint >= checkpoint_slot && !event_partitions.is_empty() {
+            let partition = event_partitions[rotation % event_partitions.len()];
+            rotation = rotation.wrapping_add(1);
+            if let Some(next_offset) = next_offsets.get(&partition).copied()
+                && engine.take_dirty(partition)
+            {
+                let checkpoint = engine.checkpoint(partition, next_offset, now);
                 let bytes = checkpoint.encode_to_vec();
                 let stages = Received {
                     created_ns: None,
@@ -347,6 +358,13 @@ pub fn run(
                 checkpoints_written += 1;
             }
             last_checkpoint = now;
+        }
+        if now - last_eviction >= 60_000_000_000 {
+            let evicted = engine.evict_idle(now, idle_ttl);
+            if evicted > 0 {
+                tracing::info!(evicted, "dropped idle matches");
+            }
+            last_eviction = now;
         }
         if now - last_status > 1_000_000_000 {
             publish_status(status, &engine, decode_errors, checkpoints_written);

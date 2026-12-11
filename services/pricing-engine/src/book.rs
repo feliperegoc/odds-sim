@@ -68,6 +68,8 @@ pub struct MatchBook {
     pub needs_snapshot: bool,
     /// Partition of `match.events` carrying this match (for checkpoints).
     pub partition: i32,
+    /// Wall-clock time of the last input for this match (idle eviction).
+    pub last_seen_ns: i64,
     home_lineup: Vec<String>,
     away_lineup: Vec<String>,
     on_pitch: HashSet<String>,
@@ -95,6 +97,7 @@ impl MatchBook {
             status_sequence: 0,
             needs_snapshot: true,
             partition: 0,
+            last_seen_ns: 0,
             sequence: 0,
             home_lineup: Vec::new(),
             away_lineup: Vec::new(),

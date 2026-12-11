@@ -45,6 +45,8 @@ pub struct Engine {
     model_name: String,
     model: Option<ModelStore>,
     books: HashMap<String, MatchBook>,
+    /// Partitions of `match.events` whose saved state is out of date, by partition number.
+    dirty: Vec<bool>,
     pub counters: Counters,
 }
 
@@ -126,6 +128,7 @@ impl Engine {
             model_name: model_name.to_owned(),
             model: None,
             books: HashMap::new(),
+            dirty: Vec::new(),
             counters: Counters::default(),
         }
     }
@@ -167,7 +170,9 @@ impl Engine {
             .entry(event.match_id.clone())
             .or_insert_with(|| MatchBook::new(&event.match_id, duration));
         book.partition = partition;
+        book.last_seen_ns = now_ns();
         let applied = book.apply(event);
+        mark_dirty(&mut self.dirty, partition);
         let mut suspended = false;
         let mut reprice = matches!(applied, Applied::Reprice);
         if let Some(signal) = signal_of(event) {
@@ -213,6 +218,8 @@ impl Engine {
         let Some(book) = self.books.get_mut(&status.match_id) else {
             return Outcome::default();
         };
+        book.last_seen_ns = now_ns();
+        mark_dirty(&mut self.dirty, book.partition);
         let signal = match MarketState::try_from(status.state).unwrap_or(MarketState::Unspecified) {
             MarketState::Suspended => Signal::ManualSuspend,
             MarketState::Open => Signal::ManualReopen,
@@ -357,14 +364,48 @@ impl Engine {
         }
     }
 
-    /// Restores the matches of a checkpoint (after a restart).
-    pub fn restore(&mut self, checkpoint: &EngineCheckpoint) {
+    /// Whether the partition changed since the last call (and so needs a new checkpoint).
+    pub fn take_dirty(&mut self, partition: i32) -> bool {
+        usize::try_from(partition)
+            .ok()
+            .and_then(|i| self.dirty.get_mut(i))
+            .is_some_and(std::mem::take)
+    }
+
+    /// Drops matches without any input for longer than `ttl_ns` (never finished, e.g. a feed
+    /// that died). Returns how many were dropped; their partitions get a new checkpoint.
+    pub fn evict_idle(&mut self, now_ns: i64, ttl_ns: i64) -> usize {
+        let before = self.books.len();
+        let dirty = &mut self.dirty;
+        self.books.retain(|_, book| {
+            let keep = now_ns - book.last_seen_ns <= ttl_ns;
+            if !keep {
+                mark_dirty(dirty, book.partition);
+            }
+            keep
+        });
+        before - self.books.len()
+    }
+
+    /// Restores the matches of a checkpoint (after a restart), as seen at `now_ns`.
+    pub fn restore(&mut self, checkpoint: &EngineCheckpoint, now_ns: i64) {
         for snapshot in &checkpoint.matches {
-            let book = MatchBook::restore(snapshot, self.match_minutes, checkpoint.partition);
+            let mut book = MatchBook::restore(snapshot, self.match_minutes, checkpoint.partition);
+            book.last_seen_ns = now_ns;
             self.books.insert(snapshot.match_id.clone(), book);
             self.counters.restored_matches += 1;
         }
     }
+}
+
+fn mark_dirty(dirty: &mut Vec<bool>, partition: i32) {
+    let Ok(index) = usize::try_from(partition) else {
+        return;
+    };
+    if index >= dirty.len() {
+        dirty.resize(index + 1, false);
+    }
+    dirty[index] = true;
 }
 
 fn selection_price(match_id: &str, quote: &Quote) -> SelectionPrice {

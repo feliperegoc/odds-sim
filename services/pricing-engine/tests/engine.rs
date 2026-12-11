@@ -315,7 +315,7 @@ fn a_restored_engine_resumes_with_a_snapshot_and_keeps_holds() {
     assert_eq!(checkpoint.matches.len(), 1);
 
     let mut second = engine();
-    second.restore(&checkpoint);
+    second.restore(&checkpoint, clock());
     assert_eq!(
         second.book(MATCH).unwrap().snapshot(),
         first.book(MATCH).unwrap().snapshot()
@@ -453,4 +453,59 @@ fn the_reopening_is_stamped_after_the_repriced_snapshot() {
         suspended < repriced && repriced < reopened,
         "{suspended} {repriced} {reopened}"
     );
+}
+
+#[test]
+fn only_partitions_that_changed_need_a_checkpoint() {
+    let mut engine = engine();
+    kick_off(&mut engine);
+    assert!(engine.take_dirty(0), "kick-off changed partition 0");
+    assert!(
+        !engine.take_dirty(0),
+        "nothing changed since the last checkpoint"
+    );
+    assert!(!engine.take_dirty(1), "partition 1 has no matches");
+    step(
+        &mut engine,
+        &event(4, MatchEventType::Corner, Team::Home, 300, (0, 0)),
+    );
+    assert!(engine.take_dirty(0));
+    engine.handle_status(
+        &command(MarketState::Suspended, "trading-console"),
+        clock,
+        |_| {},
+    );
+    assert!(
+        engine.take_dirty(0),
+        "a trader command changes the saved state"
+    );
+}
+
+#[test]
+fn idle_matches_are_evicted_and_leave_the_checkpoint() {
+    let mut engine = engine();
+    kick_off(&mut engine); // last event at clock()
+    engine.take_dirty(0);
+    let hour = 3_600_000_000_000;
+    assert_eq!(engine.evict_idle(clock() + hour, 2 * hour), 0);
+    assert_eq!(engine.live_matches(), 1);
+    assert_eq!(engine.evict_idle(clock() + 3 * hour, 2 * hour), 1);
+    assert_eq!(engine.live_matches(), 0);
+    assert!(
+        engine.take_dirty(0),
+        "the eviction must reach the checkpoint"
+    );
+    assert!(engine.checkpoint(0, 10, clock()).matches.is_empty());
+}
+
+#[test]
+fn restored_matches_count_as_seen_at_restore_time() {
+    let mut first = engine();
+    kick_off(&mut first);
+    let checkpoint = first.checkpoint(0, 5, clock());
+    let mut second = engine();
+    let hour = 3_600_000_000_000;
+    second.restore(&checkpoint, clock() + 10 * hour);
+    assert_eq!(second.evict_idle(clock() + 11 * hour, 2 * hour), 0);
+    assert_eq!(second.evict_idle(clock() + 13 * hour, 2 * hour), 1);
 }
