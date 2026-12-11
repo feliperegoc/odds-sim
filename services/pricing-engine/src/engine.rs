@@ -1,30 +1,41 @@
-//! Turns events, market commands and model parameters into numbered `PriceUpdate`s.
+//! Turns events, market commands and model parameters into numbered `PriceUpdate`s and
+//! `MarketStatus` commands.
 //!
-//! Pure: time comes in as arguments, so every rule here is tested without Kafka.
-//! * a match's first publication (after kick-off) is a snapshot;
-//! * later ones carry only what changed, with `sequence` growing by one per match;
-//! * while a match is suspended (from `markets.control`) nothing is published; reopening
-//!   publishes a fresh snapshot priced on the latest state (rule 5).
+//! Pure: time and the status sink come in as arguments, so every rule is tested without Kafka.
+//! * a dangerous event (goal, penalty, red card, VAR) suspends the match *before* pricing: the
+//!   suspension is handed to `emit_status` immediately, so its latency excludes pricing;
+//! * a suspended match publishes no prices (rule 5); it reopens only after new prices are
+//!   computed and no hold is left (rule 6), with a snapshot followed by the OPEN command;
+//! * a match's first publication, every reopening and the first one after a restore are
+//!   snapshots; otherwise only what changed, with `sequence` growing by one per match.
 
 use std::collections::HashMap;
 
+use live_control::{Reason, Signal, Transition};
 use odds_proto::v1::{
-    MarketKey, MarketState, MarketStatus, MatchEvent, ModelParameters, PriceUpdate, SelectionPrice,
+    EngineCheckpoint, MarketKey, MarketState, MarketStatus, MarketStatusReason, MatchEvent,
+    ModelParameters, PriceUpdate, SelectionPrice,
 };
 use pricing_core::{MarketType, PricingConfig};
 use prost_types::Timestamp;
 
-use crate::book::{Applied, BookError, MatchBook, Quote};
+use crate::book::{Applied, BookError, MatchBook, Quote, market_state, signal_of};
 use crate::params::ModelStore;
+
+/// `MarketStatus.origin` of the commands this engine publishes.
+pub const ENGINE_ORIGIN: &str = "pricing-engine";
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Counters {
     pub events: u64,
     pub updates: u64,
     pub quotes: u64,
+    pub statuses: u64,
+    pub suspensions: u64,
     pub held_while_suspended: u64,
     pub without_rates: u64,
     pub pricing_errors: u64,
+    pub restored_matches: u64,
 }
 
 pub struct Engine {
@@ -37,15 +48,19 @@ pub struct Engine {
     pub counters: Counters,
 }
 
-/// Result of handling one input.
+/// Result of handling one input, after any suspension was already emitted.
 #[derive(Debug, Default)]
 pub struct Outcome {
     pub update: Option<PriceUpdate>,
+    /// Commands to publish after the update (the reopening).
+    pub statuses_after: Vec<MarketStatus>,
     /// Nanoseconds spent in the pricing core, for the per-stage histogram.
     pub pricing_ns: u64,
+    /// The input suspended the match (always traced).
+    pub suspended: bool,
 }
 
-fn timestamp(ns: i64) -> Timestamp {
+pub fn timestamp(ns: i64) -> Timestamp {
     Timestamp {
         seconds: ns.div_euclid(1_000_000_000),
         nanos: ns.rem_euclid(1_000_000_000) as i32,
@@ -61,6 +76,40 @@ fn proto_market_type(market: MarketType) -> i32 {
         MarketType::BothTeamsToScore => P::BothTeamsToScore,
         MarketType::PlayerToScore => P::PlayerToScore,
     }) as i32
+}
+
+fn proto_reason(reason: Reason) -> i32 {
+    use MarketStatusReason as R;
+    (match reason {
+        Reason::Goal => R::Goal,
+        Reason::Penalty => R::Penalty,
+        Reason::RedCard => R::RedCard,
+        Reason::VarReview => R::VarReview,
+        Reason::Repriced => R::Repriced,
+        Reason::Manual => R::Manual,
+        Reason::FullTime => R::FullTime,
+        Reason::Abandoned => R::Abandoned,
+        Reason::Settled => R::Settled,
+    }) as i32
+}
+
+fn status_of(
+    book: &mut MatchBook,
+    transition: Transition,
+    event_id: &str,
+    now: i64,
+) -> MarketStatus {
+    book.status_sequence += 1;
+    MarketStatus {
+        match_id: book.match_id.clone(),
+        markets: Vec::new(),
+        state: market_state(transition.to) as i32,
+        reason: proto_reason(transition.reason),
+        triggering_event_id: event_id.to_owned(),
+        sequence: book.status_sequence,
+        changed_at: Some(timestamp(now)),
+        origin: ENGINE_ORIGIN.to_owned(),
+    }
 }
 
 impl Engine {
@@ -89,6 +138,10 @@ impl Engine {
         self.books.len()
     }
 
+    pub fn book(&self, match_id: &str) -> Option<&MatchBook> {
+        self.books.get(match_id)
+    }
+
     /// Latest parameters of our model; other models on the topic are ignored.
     pub fn handle_parameters(&mut self, message: &ModelParameters) -> bool {
         if message.model_name != self.model_name {
@@ -98,69 +151,114 @@ impl Engine {
         true
     }
 
+    /// One match event. Suspensions go to `emit_status` before any pricing happens.
     pub fn handle_event(
         &mut self,
         event: &MatchEvent,
         created_ns: Option<i64>,
+        partition: i32,
         now_ns: impl Fn() -> i64,
+        mut emit_status: impl FnMut(MarketStatus),
     ) -> Outcome {
         self.counters.events += 1;
+        let duration = self.match_minutes;
         let book = self
             .books
             .entry(event.match_id.clone())
-            .or_insert_with(|| MatchBook::new(&event.match_id, self.match_minutes));
-        match book.apply(event) {
-            Applied::Ignore => Outcome::default(),
-            Applied::Finished => {
-                self.books.remove(&event.match_id);
-                Outcome::default()
+            .or_insert_with(|| MatchBook::new(&event.match_id, duration));
+        book.partition = partition;
+        let applied = book.apply(event);
+        let mut suspended = false;
+        let mut reprice = matches!(applied, Applied::Reprice);
+        if let Some(signal) = signal_of(event) {
+            let decision = book.control.on_signal(signal);
+            for transition in decision.transitions {
+                suspended |= transition.to == live_control::State::Suspended;
+                emit_status(status_of(book, transition, &event.event_id, now_ns()));
+                self.counters.statuses += 1;
             }
-            Applied::Reprice => {
-                let snapshot = book.sequence == 0;
-                self.reprice(
-                    &event.match_id,
-                    snapshot,
-                    &event.event_id,
-                    created_ns,
-                    now_ns,
-                )
-            }
+            reprice = decision.reprice && book.started;
         }
+        if suspended {
+            self.counters.suspensions += 1;
+        }
+        if matches!(applied, Applied::Finished) {
+            self.books.remove(&event.match_id);
+            return Outcome {
+                suspended,
+                ..Outcome::default()
+            };
+        }
+        if !reprice {
+            return Outcome {
+                suspended,
+                ..Outcome::default()
+            };
+        }
+        let mut outcome = self.reprice(&event.match_id, &event.event_id, created_ns, &now_ns);
+        outcome.suspended = suspended;
+        outcome
     }
 
-    /// Suspends or reopens a whole match. Market-level commands arrive in phase 5.
-    pub fn handle_status(&mut self, status: &MarketStatus, now_ns: impl Fn() -> i64) -> Outcome {
+    /// A command from another service (e.g. a trader). Our own commands are ignored.
+    pub fn handle_status(
+        &mut self,
+        status: &MarketStatus,
+        now_ns: impl Fn() -> i64,
+        mut emit_status: impl FnMut(MarketStatus),
+    ) -> Outcome {
+        if status.origin == ENGINE_ORIGIN {
+            return Outcome::default();
+        }
         let Some(book) = self.books.get_mut(&status.match_id) else {
             return Outcome::default();
         };
-        let state = MarketState::try_from(status.state).unwrap_or(MarketState::Unspecified);
-        match state {
-            MarketState::Suspended => {
-                book.suspended = true;
-                Outcome::default()
-            }
-            MarketState::Open if book.suspended => {
-                book.suspended = false;
-                let event_id = status.triggering_event_id.clone();
-                self.reprice(&status.match_id, true, &event_id, None, now_ns)
-            }
-            _ => Outcome::default(),
+        let signal = match MarketState::try_from(status.state).unwrap_or(MarketState::Unspecified) {
+            MarketState::Suspended => Signal::ManualSuspend,
+            MarketState::Open => Signal::ManualReopen,
+            MarketState::Voided => Signal::Abandoned,
+            _ => return Outcome::default(),
+        };
+        let decision = book.control.on_signal(signal);
+        let mut suspended = false;
+        for transition in decision.transitions {
+            suspended |= transition.to == live_control::State::Suspended;
+            emit_status(status_of(
+                book,
+                transition,
+                &status.triggering_event_id,
+                now_ns(),
+            ));
+            self.counters.statuses += 1;
         }
+        if !decision.reprice || !book.started {
+            return Outcome {
+                suspended,
+                ..Outcome::default()
+            };
+        }
+        let event_id = status.triggering_event_id.clone();
+        let mut outcome = self.reprice(&status.match_id, &event_id, None, &now_ns);
+        outcome.suspended = suspended;
+        outcome
     }
 
     fn reprice(
         &mut self,
         match_id: &str,
-        snapshot: bool,
         source_event_id: &str,
         created_ns: Option<i64>,
-        now_ns: impl Fn() -> i64,
+        now_ns: &impl Fn() -> i64,
     ) -> Outcome {
-        let Some(model) = &self.model else {
-            self.counters.without_rates += 1;
+        let Some(book) = self.books.get_mut(match_id) else {
             return Outcome::default();
         };
-        let Some(book) = self.books.get_mut(match_id) else {
+        if !book.control.is_open() && book.control.state() != live_control::State::Suspended {
+            return Outcome::default(); // closed, settled or voided: nothing to price
+        }
+        let held = !book.control.is_open();
+        let Some(model) = &self.model else {
+            self.counters.without_rates += 1;
             return Outcome::default();
         };
         let started = now_ns();
@@ -176,21 +274,42 @@ impl Engine {
             }
         };
         let pricing_ns = u64::try_from(now_ns() - started).unwrap_or(0);
-        if book.suspended {
-            // Keep pricing so the reopening snapshot is current, but publish nothing (rule 5).
-            self.counters.held_while_suspended += 1;
-            return Outcome {
-                update: None,
-                pricing_ns,
-            };
+        // The reopening is decided now (prices exist) but stamped and returned only after the
+        // snapshot is built, so its time follows the repriced snapshot's (rule 6).
+        let mut reopening = None;
+        if held {
+            match book.control.after_reprice() {
+                Some(reopen) => {
+                    book.needs_snapshot = true;
+                    reopening = Some(reopen);
+                }
+                None => {
+                    // Still held (penalty, VAR, trader): publish nothing (rule 5).
+                    self.counters.held_while_suspended += 1;
+                    return Outcome {
+                        pricing_ns,
+                        ..Outcome::default()
+                    };
+                }
+            }
         }
+        let snapshot = book.needs_snapshot;
         let quotes = book.delta(&markets, self.min_odds_change, snapshot);
         if quotes.is_empty() {
+            let statuses_after = reopening
+                .map(|t| {
+                    self.counters.statuses += 1;
+                    status_of(book, t, source_event_id, now_ns())
+                })
+                .into_iter()
+                .collect();
             return Outcome {
-                update: None,
+                statuses_after,
                 pricing_ns,
+                ..Outcome::default()
             };
         }
+        book.needs_snapshot = false;
         book.sequence += 1;
         self.counters.updates += 1;
         self.counters.quotes += quotes.len() as u64;
@@ -206,9 +325,44 @@ impl Engine {
             source_event_created_at: created_ns.map(timestamp),
             published_at: Some(timestamp(now_ns())),
         };
+        let statuses_after = reopening
+            .map(|t| {
+                self.counters.statuses += 1;
+                status_of(book, t, source_event_id, now_ns())
+            })
+            .into_iter()
+            .collect();
         Outcome {
             update: Some(update),
+            statuses_after,
             pricing_ns,
+            suspended: false,
+        }
+    }
+
+    /// Checkpoint of the live matches carried by one partition of `match.events`.
+    pub fn checkpoint(&self, partition: i32, next_offset: i64, now_ns: i64) -> EngineCheckpoint {
+        let mut matches: Vec<_> = self
+            .books
+            .values()
+            .filter(|b| b.partition == partition)
+            .map(MatchBook::snapshot)
+            .collect();
+        matches.sort_by(|a, b| a.match_id.cmp(&b.match_id));
+        EngineCheckpoint {
+            partition,
+            next_offset,
+            matches,
+            taken_at: Some(timestamp(now_ns)),
+        }
+    }
+
+    /// Restores the matches of a checkpoint (after a restart).
+    pub fn restore(&mut self, checkpoint: &EngineCheckpoint) {
+        for snapshot in &checkpoint.matches {
+            let book = MatchBook::restore(snapshot, self.match_minutes, checkpoint.partition);
+            self.books.insert(snapshot.match_id.clone(), book);
+            self.counters.restored_matches += 1;
         }
     }
 }

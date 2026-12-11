@@ -58,7 +58,7 @@ report = {
 open(out, "w").write(json.dumps(report, indent=2) + "\n")
 l = report["engine"]["latency"]
 print(f"wrote {out}")
-for k in ("event_to_publish_ms", "event_transit_ms", "engine_internal_ms", "publish_ack_ms"):
+for k in ("event_to_publish_ms", "event_to_suspend_ms", "event_transit_ms", "engine_internal_ms", "publish_ack_ms"):
     p = l[k]
     print(f"  {k:<22} n={p['count']:<6} p50={p['p50']:.3f} p99={p['p99']:.3f} max={p['max']:.3f}")
 print(f"  pricing_us             p50={l['pricing_us']['p50']} p99={l['pricing_us']['p99']}")

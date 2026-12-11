@@ -14,6 +14,9 @@ pub struct EngineConfig {
     pub prices_topic: String,
     pub control_topic: String,
     pub params_topic: String,
+    /// Compacted topic with one checkpoint per partition of the events topic.
+    pub checkpoint_topic: String,
+    pub checkpoint_interval_ms: u64,
     pub model_name: String,
     /// Bookmaker margin (rule 3) and its method.
     pub margin: f64,
@@ -52,6 +55,8 @@ impl Default for EngineConfig {
             prices_topic: "prices.updates".into(),
             control_topic: "markets.control".into(),
             params_topic: "models.parameters".into(),
+            checkpoint_topic: "engine.checkpoints".into(),
+            checkpoint_interval_ms: 1_000,
             model_name: "odds-score-model".into(),
             margin: 0.06,
             margin_method: MarginMethod::Proportional,
