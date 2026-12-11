@@ -172,3 +172,10 @@ def test_measured_values_keep_their_precision(value: float, text: str) -> None:
     from living_docs.model import format_value
 
     assert format_value(value) == text
+
+
+def test_blocks_open_a_modal_instead_of_a_panel(system, metrics) -> None:  # type: ignore[no-untyped-def]
+    page = render_simulator(system, metrics, PATHS.league)
+    assert '<dialog class="info" id="info"' in page
+    assert "showModal()" in page and "openInfo(c)" in page
+    assert 'id="detail"' not in page
