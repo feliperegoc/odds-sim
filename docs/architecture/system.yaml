@@ -54,7 +54,7 @@ components:
   - id: api
     name: API de distribuição
     tech: Rust axum · Envoy
-    role: Entrega snapshot e deltas numerados por WebSocket, com margem, limites e catálogo de cada sportsbook.
+    role: Mantém em memória o livro de todas as partidas, lido do Redpanda e iniciado sem lacunas a partir do Valkey; entrega snapshot e deltas numerados por WebSocket, com margem, limites e catálogo de cada sportsbook.
     phase: 6
     path: services/distribution-api
     critical: true
@@ -184,7 +184,14 @@ links:
       message: parâmetros,
       via: JSON versionado · Valkey + tópico,
     }
-  - { from: engine, to: valkey, kind: odds, message: preço atual, via: Redis }
+  - {
+      from: engine,
+      to: valkey,
+      kind: odds,
+      message: livro atual,
+      via: odds:book (fora do caminho crítico),
+    }
+  - { from: valkey, to: api, kind: control, message: livro na partida, via: carga + reconciliação }
   - { from: engine, to: api, kind: odds, message: PriceUpdate (deltas), via: tópico prices.updates }
   - {
       from: engine,
@@ -211,7 +218,11 @@ scenarios:
     steps:
       - { from: feed, to: redpanda, say: "O gerador publica o lance com o header x-created-at-ns." }
       - { from: redpanda, to: engine, say: "O motor consome o evento da partida, na ordem." }
-      - { from: engine, to: valkey, say: "O preço atual vai para a memória." }
+      - {
+          from: engine,
+          to: valkey,
+          say: "O livro atual vai para o Valkey, fora do caminho crítico.",
+        }
       - { from: engine, to: api, say: "Só as odds que mudaram saem, com sequência crescente." }
       - { from: api, to: clients, say: "Cada sportsbook recebe o delta com a sua margem." }
   - id: goal
