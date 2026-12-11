@@ -7,18 +7,11 @@ from typing import Any
 
 from feed_simulator.app.config import load_league
 from feed_simulator.domain.events import Side
-from living_docs.model import Metric, Metrics, System
+from living_docs.model import Metrics, System, format_value
 
 PLACEHOLDER = "__DATA__"
 MIN_ODDS = 1.01  # business rule 4
 MIN_PROBABILITY = 0.004  # business rule 4
-
-
-def _value_text(metric: Metric) -> str:
-    value = metric.value
-    if value == int(value):
-        return f"{int(value):,}".replace(",", ".")
-    return f"{value:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
 def build_data(system: System, metrics: Metrics, league_path: Path) -> dict[str, Any]:
@@ -53,7 +46,7 @@ def build_data(system: System, metrics: Metrics, league_path: Path) -> dict[str,
         ],
         "metrics": [
             {
-                "component": m.component, "label": m.label, "value_text": _value_text(m),
+                "component": m.component, "label": m.label, "value_text": format_value(m.value),
                 "unit": m.unit, "date": m.measured_on.strftime("%d/%m/%Y"), "command": m.command,
             }
             for m in metrics.metrics

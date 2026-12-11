@@ -17,6 +17,9 @@ message SelectionPrice {
   double odds = 4;
   // State of the market at publication time.
   MarketState state = 5;
+  // True when the selection is no longer offered (e.g. probability below the publication
+  // floor); the odds field is then meaningless.
+  bool withdrawn = 6;
 }
 
 // Batch of changed prices for one match. Topic `prices.updates`, keyed by match_id.

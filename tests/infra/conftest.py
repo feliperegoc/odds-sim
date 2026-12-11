@@ -30,10 +30,13 @@ def compose() -> list[str]:
     return shlex.split(os.environ.get("COMPOSE", "docker compose"))
 
 
-def run_compose(compose: list[str], *args: str) -> subprocess.CompletedProcess[str]:
+def run_compose(
+    compose: list[str], *args: str, timeout: float = 120
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [*compose, *args], cwd=REPO_ROOT, capture_output=True, text=True, check=True, timeout=120
-    )
+        [*compose, *args], cwd=REPO_ROOT, capture_output=True, text=True, check=True,
+        timeout=timeout,
+    )  # fmt: skip
 
 
 @pytest.fixture

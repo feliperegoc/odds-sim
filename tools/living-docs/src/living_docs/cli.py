@@ -26,7 +26,7 @@ class Paths:
 
     @property
     def league(self) -> Path:
-        return self.root / "services/feed-simulator/config/league.yaml"
+        return self.root / "services/feed-simulator/src/feed_simulator/league.yaml"
 
     @property
     def readme(self) -> Path:

@@ -252,13 +252,130 @@
         color: var(--muted);
         font-style: italic;
       }
-      #detail p {
-        margin: 4px 0;
+      .node rect {
+        transition: stroke-width 120ms;
+      }
+      .node:hover rect {
+        stroke-width: 3.5;
+      }
+      .node.picked rect {
+        stroke: var(--brick);
+        stroke-width: 4.5;
+      }
+      dialog.info {
+        width: min(560px, calc(100vw - 32px));
+        max-height: calc(100vh - 48px);
+        padding: 0;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--panel);
+        color: var(--ink);
+        box-shadow: 0 18px 48px rgb(0 0 0 / 0.28);
+        overflow: auto;
+      }
+      dialog.info[open] {
+        animation: info-in 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+      }
+      dialog.info.closing {
+        animation: info-out 160ms ease-in forwards;
+      }
+      dialog.info::backdrop {
+        background: rgb(20 18 16 / 0.45);
+        animation: fade-in 220ms ease-out;
+      }
+      dialog.info.closing::backdrop {
+        animation: fade-out 160ms ease-in forwards;
+      }
+      @keyframes info-in {
+        from {
+          opacity: 0;
+          transform: translateY(14px) scale(0.96);
+        }
+      }
+      @keyframes info-out {
+        to {
+          opacity: 0;
+          transform: translateY(10px) scale(0.97);
+        }
+      }
+      @keyframes fade-in {
+        from {
+          opacity: 0;
+        }
+      }
+      @keyframes fade-out {
+        to {
+          opacity: 0;
+        }
+      }
+      .info-head {
+        display: flex;
+        gap: 12px;
+        align-items: start;
+        justify-content: space-between;
+        padding: 18px 20px 8px;
+        border-bottom: 1px solid var(--line);
+      }
+      .info-head h2 {
+        margin: 0 0 6px;
+        font-size: 24px;
+        line-height: 1.1;
+      }
+      .info-body {
+        padding: 12px 20px 20px;
+        font-size: 15px;
+      }
+      .info-body h3 {
+        margin: 14px 0 6px;
+        font-size: 13px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .info-body p {
+        margin: 0;
+      }
+      .info-body ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .info-body li {
+        padding: 4px 0;
+        border-top: 1px solid var(--line);
         font-size: 14px;
       }
-      #detail code {
+      .info-body li:first-child {
+        border-top: 0;
+      }
+      .info-body li i {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        margin-right: 8px;
+      }
+      .info-body code {
         font-size: 12.5px;
         overflow-wrap: anywhere;
+      }
+      .info-body .dim {
+        color: var(--muted);
+      }
+      #info-close {
+        flex: none;
+        width: 44px;
+        min-height: 44px;
+        padding: 0;
+        font-size: 22px;
+        line-height: 1;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        dialog.info[open],
+        dialog.info.closing,
+        dialog.info::backdrop,
+        dialog.info.closing::backdrop {
+          animation: none;
+        }
       }
       .badge {
         display: inline-block;
@@ -418,14 +535,6 @@
             repositório, com o comando que a reproduz.
           </p>
         </section>
-        <section class="panel" id="detail" aria-live="polite">
-          <h2 id="d-title">Clique num bloco</h2>
-          <div id="d-body">
-            <p>
-              Cada bloco mostra a tecnologia, a fase em que fica pronto e o que já foi medido nele.
-            </p>
-          </div>
-        </section>
       </div>
       <div class="stackv">
         <section class="panel">
@@ -438,6 +547,16 @@
         </section>
       </div>
     </div>
+    <dialog class="info" id="info" aria-labelledby="info-title">
+      <div class="info-head">
+        <div>
+          <h2 id="info-title"></h2>
+          <span class="badge" id="info-badge"></span>
+        </div>
+        <button id="info-close" type="button" aria-label="Fechar">×</button>
+      </div>
+      <div class="info-body" id="info-body"></div>
+    </dialog>
     <script type="application/json" id="data">
       __DATA__
     </script>
@@ -510,6 +629,7 @@
         }
         const dots = el("g", {});
         const rects = {};
+        const nodes = {};
         for (const c of DATA.components) {
           const b = box(c),
             planned = c.status === "planejado",
@@ -550,7 +670,8 @@
             "font-weight": 600,
             fill: building ? "var(--brick)" : planned ? "var(--muted)" : "var(--ink)",
           });
-          const show = () => detail(c);
+          nodes[c.id] = g;
+          const show = () => openInfo(c);
           g.addEventListener("click", show);
           g.addEventListener("keydown", (e) => {
             if (e.key === "Enter" || e.key === " ") {
@@ -573,37 +694,117 @@
             .join("") +
           '<span><i style="border:2px solid var(--muted)"></i>caminho ainda planejado</span>';
 
-        function detail(c) {
-          $("d-title").textContent = c.name;
-          const body = $("d-body");
-          body.textContent = "";
-          const p1 = document.createElement("p");
-          const badge = document.createElement("span");
-          badge.className = "badge";
+        // Block details open in a modal over the network; the match keeps running behind it.
+        const info = $("info");
+        let picked = null;
+        function item(parent, kind, textParts) {
+          const li = document.createElement("li");
+          if (kind) {
+            const dot = document.createElement("i");
+            dot.style.background = KIND[kind];
+            li.append(dot);
+          }
+          for (const [text, cls] of textParts) {
+            const span = document.createElement("span");
+            span.textContent = text;
+            if (cls) span.className = cls;
+            li.append(span);
+          }
+          parent.append(li);
+        }
+        function section(title) {
+          const h = document.createElement("h3");
+          h.textContent = title;
+          $("info-body").append(h);
+        }
+        function openInfo(c) {
+          $("info-title").textContent = c.name;
+          const badge = $("info-badge");
+          badge.textContent = "Fase " + c.phase + " · " + c.status;
           badge.style.color =
             c.status === "em construção"
               ? "var(--brick)"
               : c.status === "planejado"
                 ? "var(--muted)"
                 : "var(--ink)";
-          badge.textContent = "Fase " + c.phase + " · " + c.status;
-          p1.append(badge, " " + c.tech);
-          const p2 = document.createElement("p");
-          p2.textContent = c.role;
-          const p3 = document.createElement("p");
+          const body = $("info-body");
+          body.textContent = "";
+          const tech = document.createElement("p");
+          tech.className = "dim";
+          tech.textContent = c.tech;
+          body.append(tech);
+          section("O que faz");
+          const role = document.createElement("p");
+          role.textContent = c.role;
+          body.append(role);
+          const links = DATA.links.filter((l) => l.from === c.id || l.to === c.id);
+          if (links.length) {
+            section("Com quem conversa");
+            const ul = document.createElement("ul");
+            for (const l of links) {
+              const out = l.from === c.id;
+              const other = byId[out ? l.to : l.from].name;
+              item(ul, l.kind, [
+                [(out ? "envia para " : "recebe de ") + other + ": ", ""],
+                [l.message, ""],
+                [
+                  " · " +
+                    l.via +
+                    (l.status === "pronto" ? "" : " · " + l.status + ", Fase " + l.phase),
+                  "dim",
+                ],
+              ]);
+            }
+            body.append(ul);
+          }
+          section("Medido");
+          const mine = DATA.metrics.filter((m) => m.component === c.id);
+          const ul = document.createElement("ul");
+          if (!mine.length) item(ul, null, [["Ainda sem medição registrada.", "dim"]]);
+          for (const m of mine) {
+            item(ul, null, [
+              [m.label + ": ", ""],
+              [m.value_text + " " + m.unit, ""],
+              [" · " + m.date, "dim"],
+            ]);
+          }
+          body.append(ul);
+          section("No repositório");
           const code = document.createElement("code");
           code.textContent = c.path;
-          p3.append("No repositório: ", code);
-          body.append(p1, p2, p3);
-          const mine = DATA.metrics.filter((m) => m.component === c.id);
-          const p4 = document.createElement("p");
-          p4.textContent = mine.length
-            ? "Medido: " +
-              mine.map((m) => m.label + " = " + m.value_text + " " + m.unit).join("; ") +
-              "."
-            : "Ainda sem medição registrada.";
-          body.append(p4);
+          body.append(code);
+          if (picked) picked.classList.remove("picked");
+          picked = nodes[c.id];
+          picked.classList.add("picked");
+          info.classList.remove("closing");
+          if (!info.open) info.showModal();
+          $("info-close").focus();
         }
+        function closeInfo() {
+          if (!info.open || info.classList.contains("closing")) return;
+          const done = () => {
+            info.classList.remove("closing");
+            info.close();
+          };
+          if (reduced) return done();
+          info.classList.add("closing");
+          info.addEventListener("animationend", done, { once: true });
+        }
+        info.addEventListener("close", () => {
+          if (picked) {
+            picked.classList.remove("picked");
+            picked.focus();
+            picked = null;
+          }
+        });
+        info.addEventListener("cancel", (e) => {
+          e.preventDefault();
+          closeInfo();
+        });
+        info.addEventListener("click", (e) => {
+          if (e.target === info) closeInfo(); // the backdrop: a click outside the card
+        });
+        $("info-close").addEventListener("click", closeInfo);
 
         // moving messages
         const live = [];
@@ -849,7 +1050,7 @@
         function perf() {
           const rows =
             DATA.metrics.map((x) => "<span></span><b></b>").join("") +
-            '<span></span><b class="todo"></b><span></span><b></b><span></span><b></b>';
+            "<span></span><b></b><span></span><b></b>";
           const box = $("perf");
           box.innerHTML = rows;
           const cells = box.children;
@@ -860,9 +1061,7 @@
             cells[i + 1].textContent = x.value_text + " " + x.unit;
             i += 2;
           }
-          cells[i].textContent = "Evento → odd publicada (p99)";
-          cells[i + 1].textContent = "a medir na Fase 4";
-          i += 2;
+
           cells[i].textContent = "Mensagens animadas nesta tela";
           cells[i + 1].id = "c-msg";
           i += 2;
@@ -967,7 +1166,6 @@
         };
         perf();
         reset();
-        detail(byId.feed);
         requestAnimationFrame(loop);
       }
     </script>

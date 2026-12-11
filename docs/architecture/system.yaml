@@ -4,8 +4,8 @@
 # when the rendered files are out of date.
 
 title: Plataforma de odds B2B simulada
-approved_through: 2 # last phase approved by the user
-current_phase: 3 # phase being built
+approved_through: 3 # last phase approved by the user
+current_phase: 4 # phase being built
 simulator_url: "https://claude.ai/artifact/Mtezz64sno4o2gdVt3sM7L" # private artifact; republished at the end of each phase
 
 phases:

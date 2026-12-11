@@ -45,6 +45,7 @@ testpaths = ["services", "libs", "tools", "quant", "tests"]
 markers = [
     "integration: needs local infrastructure (make up)",
     "slow: long statistical or benchmark tests",
+    "parity: Rust pricing core against the Python reference (needs cargo)",
 ]
 
 [tool.ruff]

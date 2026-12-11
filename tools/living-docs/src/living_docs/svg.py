@@ -18,8 +18,11 @@ LEFT = 20
 TOP = 92
 WIDTH = LEFT * 2 + COLUMN_WIDTH * 4 + NODE_W
 HEIGHT = TOP + ROW_HEIGHT * 3 + NODE_H + 86
-HOP_SECONDS = 1.1
-SCENARIO_GAP_SECONDS = 1.2
+HOP_SECONDS = 0.45
+SCENARIO_GAP_SECONDS = 0.9
+# Background traffic: small dots that keep running along the critical path ("event" scenario).
+TRAFFIC_DOTS = 4
+TRAFFIC_HOP_SECONDS = 0.35
 
 KIND_COLOURS = {"event": "#d9480f", "odds": "#2b8a3e", "bet": "#1864ab", "control": "#5c636a"}
 INK = "#1f2328"
@@ -163,6 +166,43 @@ def _dots(system: System) -> str:
     return "".join(out)
 
 
+def _traffic(system: System) -> str:
+    """Continuous, staggered flow along the critical path so the diagram never sits still."""
+    scenario = next((s for s in system.scenarios if s.id == "event"), None)
+    if scenario is None:
+        return ""
+    steps = scenario.steps
+    period = len(steps) * TRAFFIC_HOP_SECONDS
+    out: list[str] = []
+    for dot in range(TRAFFIC_DOTS):
+        begin = -dot * period / TRAFFIC_DOTS  # negative begin: already in flight at load
+        for index, step in enumerate(steps):
+            link = system.link_for(step)
+            x1, y1, x2, y2 = segment(system, step.from_, step.to)
+            colour = KIND_COLOURS[link.kind]
+            planned = system.link_status(link) is Status.PLANNED
+            paint = (
+                f'fill="{PAPER}" stroke="{colour}" stroke-width="1.5"'
+                if planned
+                else f'fill="{colour}"'
+            )
+            start = index * TRAFFIC_HOP_SECONDS
+            end = start + TRAFFIC_HOP_SECONDS
+            key_times, values = _window(start, end, period)
+            s, e = round(start / period, 4), round(min(end / period, 0.9995), 4)
+            out.append(
+                f'<circle class="traffic" r="4" {paint} opacity="0">'
+                f'<animateMotion dur="{_fmt(period)}s" begin="{_fmt(begin)}s" '
+                f'repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" '
+                f'keyTimes="0;{s};{e};1" path="M {_fmt(x1)} {_fmt(y1)} L {_fmt(x2)} {_fmt(y2)}"/>'
+                f'<animate attributeName="opacity" dur="{_fmt(period)}s" begin="{_fmt(begin)}s" '
+                f'repeatCount="indefinite" keyTimes="{key_times}" '
+                f'values="{values.replace("1", "0.55")}"/>'
+                "</circle>"
+            )
+    return "".join(out)
+
+
 def _captions(system: System) -> str:
     total = _cycle_seconds(system)
     hops = _timeline(system)
@@ -232,6 +272,7 @@ def render_svg(system: System) -> str:
         f'<rect width="{WIDTH}" height="{HEIGHT}" rx="16" fill="{PAPER}"/>'
         f'<text x="{LEFT}" y="34" font-size="20" font-weight="700" fill="{INK}">'
         f"{escape(system.title)}</text>"
-        f"{critical}{''.join(lines)}{_dots(system)}{nodes}{_captions(system)}{_legend(system)}"
+        f"{critical}{''.join(lines)}{_traffic(system)}{_dots(system)}{nodes}"
+        f"{_captions(system)}{_legend(system)}"
         "</svg>\n"
     )

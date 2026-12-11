@@ -19,7 +19,7 @@ uv run odds-sim-calibrate --matches 10000                # tabela esperado x sim
 | `--speed`   | `SIM_SPEED`       | 10                   | 1 a 100 vezes o tempo real; `0` = o mais rápido possível (benchmark) |
 | `--seed`    | `SIM_SEED`        | 42                   | mesma seed, mesmas partidas                                          |
 | `--minutes` | `SIM_MINUTES`     | 90                   | duração da partida em minutos simulados                              |
-| `--league`  | `SIM_LEAGUE_PATH` | `config/league.yaml` | times, jogadores e parâmetros                                        |
+| `--league`  | `SIM_LEAGUE_PATH` | `src/feed_simulator/league.yaml` | times, jogadores e parâmetros                                        |
 | `--run-id`  | `SIM_RUN_ID`      | aleatório            | entra no `match_id`, para execuções repetidas não colidirem          |
 
 A precedência é: padrão < YAML < variável de ambiente < flag (ADR 0002).

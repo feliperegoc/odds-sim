@@ -89,3 +89,12 @@ def test_fixture_with_too_few_goals_for_penalties_is_rejected() -> None:
     weak = build_team(TeamSpec(id="w", name="W", attack=0.01, defense=0.01), SquadTemplate())
     with pytest.raises(ValueError, match="penalty goal rate"):
         MatchRules().check_fixture(weak, weak)
+
+
+def test_default_league_ships_inside_the_package() -> None:
+    """Installed as a wheel (e.g. in the Docker image), the league must still be found."""
+    import feed_simulator
+
+    package_dir = Path(feed_simulator.__file__).resolve().parent
+    assert DEFAULT_LEAGUE_PATH.is_file()
+    assert DEFAULT_LEAGUE_PATH.is_relative_to(package_dir)

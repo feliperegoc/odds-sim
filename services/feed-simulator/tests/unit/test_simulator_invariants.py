@@ -43,6 +43,9 @@ def test_match_invariants(home: Team, away: Team, seed: str, rules: MatchRules) 
     assert types[-1] in {EventType.FULL_TIME, EventType.ABANDONED}
     assert sum(t in {EventType.FULL_TIME, EventType.ABANDONED} for t in types) == 1
 
+    # Every event names both teams.
+    assert {(e.home_team_id, e.away_team_id) for e in events} == {(home.id, away.id)}
+
     # Sequence 1..n without gaps, unique ids, non-decreasing clock inside the match.
     assert [e.sequence for e in events] == list(range(1, len(events) + 1))
     assert len({e.event_id for e in events}) == len(events)

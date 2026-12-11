@@ -1,6 +1,6 @@
 # ADR 0008 – Modelos quantitativos, publicação dos parâmetros e MLflow (Fase 3)
 
-- **Status:** proposto (aguardando aprovação da Fase 3)
+- **Status:** aceito (Fase 3 aprovada em 2026-12-10)
 - **Data:** 2026-12-10
 
 ## Decisões

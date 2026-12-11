@@ -1,5 +1,6 @@
 """Training logic on an in-memory history: split, comparison, champion table, messages."""
 
+import numpy as np
 import polars as pl
 import pytest
 
@@ -90,3 +91,20 @@ def test_oracle_scores_use_the_true_rates(history: pl.DataFrame) -> None:
     assert report.oracle is not None
     assert "oracle.rps_1x2" in report.metrics()
     assert 0 < report.oracle.rps_1x2 < 0.5
+
+
+def test_player_shares_favour_forwards(history: pl.DataFrame) -> None:
+    from odds_quant.training import player_shares
+
+    shares = player_shares(history, min_appearances=20)
+    assert shares and all(0 <= s.share <= 1 for s in shares)
+    by_number = {}
+    for s in shares:
+        by_number.setdefault(int(s.player_id.rsplit("-", 1)[1]), []).append(s.share)
+    forwards = np.mean(by_number[9] + by_number[11])  # starting forwards in the squad template
+    defenders = np.mean(by_number[2] + by_number[3])
+    goalkeepers = by_number.get(1, [0.0])
+    assert forwards > 2 * defenders and max(goalkeepers) == 0
+    table = champion_table(history, CHAMPION, TrainingConfig())
+    message = to_proto(table, model_name="m", version="1", run_id="r", history_id="h", metrics={})
+    assert len(message.player_shares) == len(table.players) > 0

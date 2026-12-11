@@ -9,6 +9,7 @@ from hypothesis import strategies as st
 from scipy.stats import poisson, skellam
 
 from odds_quant.reference_pricing import (
+    LiveAdjustments,
     MarginMethod,
     MarketType,
     MatchRates,
@@ -233,3 +234,15 @@ def test_shin_falls_back_to_proportional_when_margin_is_unreachable() -> None:
     implied = apply_margin(probs, 0.125, MarginMethod.SHIN)
     assert implied == pytest.approx(apply_margin(probs, 0.125, MarginMethod.PROPORTIONAL))
     assert sum(implied) == pytest.approx(1.125, abs=1e-9)
+
+
+def test_rho_only_applies_to_a_true_pre_match_state() -> None:
+    # Minute 0 with goals or cards already recorded is not pre-match: the low-score correction
+    # describes the whole match and must not be applied to adjusted remaining rates.
+    rates = MatchRates(3.58, 0.95, -0.2)
+    state = MatchState(minute=0, home_goals=4, away_goals=1, away_reds=2)
+    config = PricingConfig(adjustments=LiveAdjustments(trailing=1.18, leading=1.07))
+    markets = price_match(rates, state, config)
+    assert sum(fair(markets[0])) == pytest.approx(1.0)
+    plain = price_match(MatchRates(3.58, 0.95, 0.0), state, config)
+    assert fair(markets[0]) == pytest.approx(fair(plain[0]))

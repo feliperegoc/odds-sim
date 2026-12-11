@@ -75,4 +75,8 @@ message MatchEvent {
   repeated string lineup_player_ids = 12;
   // For VAR_REVIEW_ENDED: true when the reviewed goal was disallowed.
   bool var_overturned = 13;
+  // Home team of the match, on every event.
+  string home_team_id = 14;
+  // Away team of the match, on every event.
+  string away_team_id = 15;
 }
