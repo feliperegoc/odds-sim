@@ -163,6 +163,7 @@ Legenda: ✅ feito e verificado · 🔄 em andamento · ⬜ não começou · ⚠
 
 - ➕ Atualizar a documentação viva (`docs/architecture/*.yaml` → `make docs`) e republicar o artefato do simulador (ADR 0007).
 - Atualizar `docs/PROGRESSO.md` ao aprovar a fase e este arquivo a cada passo.
+- ➕ Marcar a aprovação em `system.yaml` e rodar `make docs` na branch da fase, **antes do merge** (regra 5).
 
 ## Registro de ocorrências que mudaram o plano
 
@@ -189,6 +190,7 @@ Cada linha é um problema ou pedido que alterou passos. A coluna "Mudança" diz 
 | 17  | 2026-12-11 | 5    | Benchmark de 100 partidas: gol → SUSPENSO com p99 de 15 ms (n=360). O corpo é melhor que o da publicação (p90 2,87 contra 3,44 ms); a cauda são pausas do host (máximo de 50 ms igual nas duas). O checkpoint custava de 205 a 408 µs por segundo na thread crítica                                                                                                                                     | Checkpoint incremental em rodízio (1/6 da pausa; partição parada não grava). Se o p99 local continuar acima, a prova vai para a VM da Fase 12 (12.5)                    | 5, 12         | `docs/benchmarks/`     |
 | 18  | 2026-12-11 | 5    | Partidas de testes que nunca terminaram ficavam para sempre no checkpoint e voltavam a cada reinício                                                                                                                                                                                                                                                                                                    | TTL de inatividade (`ENGINE_IDLE_MATCH_TTL_S`, 3 h); a regra de liquidação dessas partidas fica para a Fase 7 (7.5)                                                     | 5, 7          | `engine.rs`            |
 | 19  | 2026-12-11 | 5    | CI: `test_500_matches_at_50x_lose_no_messages` falhou só no limite de atraso do gerador (p99 72,6 ms > 50 ms), sem perda de mensagens (24.438 entregues). Mesmo código passou 30 min antes; o teste já falhou no `main` em 2026-12-10 (63,95 ms). Causa provável: CPU disputada no runner compartilhado, com o motor consumindo os mesmos eventos desde a Fase 4. No Mac, o p99 é de 15,9 ms (ADR 0004) | A trava de atraso saiu do teste (que segue exigindo zero perda, duplicação e reordenação) e foi para o `make bench-latency` e a VM do passo 12.5; aprovado pelo usuário | 2, 5, 12      | ADR 0004 (atualização) |
+| 20  | 2026-12-11 | 5    | Pedido do usuário: o README do `main` mostrava a Fase 4 "em andamento" depois de aprovada. A aprovação era marcada em `system.yaml` só na branch da fase seguinte, depois do merge, e o `main` ficava uma fase atrasado                                                                                                                                                                                 | Aprovação marcada e `make docs` rodado na branch da fase aprovada, antes do merge (regra 5); o merge do PR #6 já corrige a Fase 4 no `main`                             | todas         | regra 5                |
 
 ## Decisões da fase atual ainda não aprovadas
 
@@ -214,4 +216,4 @@ Cada linha é um problema ou pedido que alterou passos. A coluna "Mudança" diz 
    - ajuste os passos de **todas as fases afetadas**, inclusive as futuras, marcando os novos com ➕;
    - se mudar a arquitetura ou desviar do `HANDOFF.md`, abra um ADR; quando o usuário aprovar, registre no § 10 do `HANDOFF.md`.
 4. **Nunca marque ✅ sem ter rodado o comando** e visto a saída. Se não deu para testar, escreva isso.
-5. **Ao aprovar uma fase**, marque-a como aprovada, registre o resultado em `docs/PROGRESSO.md` e detalhe os passos da fase seguinte.
+5. **Ao aprovar uma fase**, ainda **na branch da fase e antes do merge**: em `docs/architecture/system.yaml`, `approved_through` recebe o número da fase e `current_phase` o da fase seguinte; rode `make docs`, registre o resultado em `docs/PROGRESSO.md`, detalhe os passos da fase seguinte e faça commit. Só depois disso, faça o merge. Assim o README do `main` já mostra a fase como aprovada (ocorrência 20).
