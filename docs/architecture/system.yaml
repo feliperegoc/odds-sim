@@ -37,7 +37,7 @@ components:
     at: [0, 1]
   - id: redpanda
     name: Redpanda
-    tech: API Kafka · 5 tópicos
+    tech: API Kafka · 8 tópicos
     role: Barramento de eventos. Tópicos particionados por match_id garantem a ordem dentro de cada partida.
     phase: 1
     path: docker-compose.yml
@@ -99,10 +99,10 @@ components:
     at: [4, 0]
   - id: live
     name: Ao vivo e suspensão
-    tech: decisão no ADR da Fase 5
-    role: Detecta gol, pênalti, vermelho e VAR e suspende os mercados da partida até a nova precificação.
+    tech: Rust · crate no motor
+    role: Máquina de estados dos mercados. Gol, pênalti, vermelho e VAR suspendem a partida antes de qualquer cálculo; pênalti, VAR e trader seguram a reabertura até acabarem. O estado é salvo a cada segundo e volta do Redpanda se o motor cair.
     phase: 5
-    path: services/live-control
+    path: crates/live-control
     at: [1, 2]
   - id: valkey
     name: Valkey
@@ -160,8 +160,21 @@ components:
 links:
   - { from: feed, to: redpanda, kind: event, message: MatchEvent, via: tópico match.events }
   - { from: redpanda, to: engine, kind: event, message: MatchEvent, via: tópico match.events }
-  - { from: redpanda, to: live, kind: event, message: MatchEvent, via: tópico match.events }
-  - { from: live, to: engine, kind: control, message: MarketStatus, via: tópico markets.control }
+  - {
+      from: engine,
+      to: live,
+      kind: event,
+      message: evento de perigo,
+      via: chamada no mesmo processo,
+    }
+  - { from: live, to: redpanda, kind: control, message: MarketStatus, via: tópico markets.control }
+  - {
+      from: engine,
+      to: redpanda,
+      kind: control,
+      message: EngineCheckpoint,
+      via: tópico engine.checkpoints (compactado),
+    }
   - { from: redpanda, to: lake, kind: control, message: histórico, via: Parquet no S3 }
   - { from: lake, to: quant, kind: control, message: treino, via: Dagster }
   - {
@@ -205,10 +218,22 @@ scenarios:
     title: Gol → suspensão → nova precificação → reabertura
     steps:
       - { from: feed, to: redpanda, say: "O gerador publica o GOAL." }
-      - { from: redpanda, to: live, say: "O controle ao vivo vê um evento de perigo." }
-      - { from: live, to: engine, say: "Todos os mercados da partida são suspensos." }
-      - { from: redpanda, to: engine, say: "O motor reprecifica com o novo placar." }
-      - { from: engine, to: api, say: "As odds novas saem e os mercados reabrem." }
+      - {
+          from: redpanda,
+          to: engine,
+          say: "O motor consome o gol e o entrega à máquina de estados.",
+        }
+      - { from: engine, to: live, say: "Evento de perigo: a partida vai para SUSPENSO." }
+      - {
+          from: live,
+          to: redpanda,
+          say: "SUSPENSO sai em markets.control antes de qualquer cálculo (~0,1 ms dentro do motor).",
+        }
+      - {
+          from: engine,
+          to: api,
+          say: "O motor reprecifica e publica um snapshot; só depois sai ABERTO.",
+        }
       - { from: api, to: clients, say: "Os sportsbooks recebem o snapshot reaberto." }
   - id: bet
     title: Uma aposta ao vivo

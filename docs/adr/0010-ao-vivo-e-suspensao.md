@@ -40,12 +40,13 @@ O handoff pede uma comparação entre Flink, Kafka Streams e o processamento den
    - **Pênalti marcado:** fica suspenso até a cobrança, seja `GOAL` ou `PENALTY_MISSED`.
    - **VAR:** fica suspenso de `VAR_REVIEW_STARTED` até `VAR_REVIEW_ENDED`.
    - **Trader:** suspende e reabre pelo `markets.control`, com origem diferente da do motor.
-4. **Ordem no caminho crítico:** o comando de suspensão é publicado **antes** do cálculo. Com isso, o tempo até suspender não inclui o cálculo. O motor mede o tempo do gol até a suspensão confirmada pelo broker num histograma próprio. Todo evento de perigo gera um trace, sem amostragem, com os spans suspender, recalcular e reabrir.
+4. **Ordem no caminho crítico:** o comando de suspensão é publicado **antes** do cálculo. Com isso, o tempo até suspender não inclui o cálculo. O motor mede o tempo do gol até a suspensão confirmada pelo broker num histograma próprio. Todo evento de perigo e toda reabertura geram um trace, sem amostragem, com os spans `suspend`, `price` e `market.suspended`. Este último cobre a janela inteira, da suspensão à reabertura.
 5. **Fim e abandono:**
    - **`FULL_TIME`:** fecha os mercados. Se a partida estiver suspensa, primeiro reabre só o estado, sem publicar odds, e depois fecha. Assim a regra de transição é respeitada.
    - **`ABANDONED`:** anula.
 6. **Recuperação:**
-   - **Checkpoint:** a cada `checkpoint_interval_ms` (padrão 1 s), o motor grava um checkpoint por partição de eventos no tópico compactado `engine.checkpoints`, com o estado de cada partida e o próximo offset.
+   - **Checkpoint:** em cada `checkpoint_interval_ms` (padrão 1 s), o motor grava um checkpoint por partição de eventos no tópico compactado `engine.checkpoints`, com o estado de cada partida e o próximo offset. As partições são gravadas uma por vez, em rodízio, e só se mudaram. Gravar as 6 de uma vez parava a thread crítica por 205 a 408 µs.
+   - **Partidas abandonadas pelo feed:** uma partida sem nenhum evento por `idle_match_ttl_s` (padrão 3 h) sai da memória e do checkpoint. Sem isso, partidas que nunca terminam voltariam a cada reinício.
    - **Ao reiniciar:** restaura as partidas e reprocessa `match.events` a partir dos offsets salvos.
    - **Primeira publicação depois de restaurar:** é sempre um snapshot. A entrega é pelo menos uma vez: um evento entre o último checkpoint e a queda pode gerar uma atualização com número já visto, e o snapshot é o que vale.
 7. **Contrato:** `MarketStatus` ganha o campo `origin`, um acréscimo que não quebra o contrato. É com ele que o motor ignora os próprios comandos ao reler o tópico. O checkpoint também ganha mensagens Protobuf próprias.
@@ -54,3 +55,14 @@ O handoff pede uma comparação entre Flink, Kafka Streams e o processamento den
 
 - **Memória:** o perfil `stream` do Compose deixa de existir, e os cerca de 2 GB reservados ao Flink ficam livres no orçamento do ADR 0001.
 - **Regras de negócio no motor:** a lógica de ao vivo passa a fazer parte do processo crítico. Uma falha nela derruba a precificação. Por isso ela é pura, coberta por testes de propriedade e tem um teste de caos que derruba o motor no meio da partida.
+
+## Resultados medidos (2026-12-11)
+
+| Medida                                             | Valor                               | Comando                                   |
+| -------------------------------------------------- | ----------------------------------- | ----------------------------------------- |
+| Gol → SUSPENSO dentro do motor (span `suspend`)    | < 0,1 ms                            | trace no Tempo                            |
+| Gol forçado → SUSPENSO, partida completa           | 1,41 ms (p99 de 5 gols: 2,17 ms)    | `make e2e`                                |
+| Gol → SUSPENSO confirmado, 100 partidas a 10x, p99 | 5,42 ms (p50 1,53; p90 2,77; n=360) | `make bench-latency MATCHES=100 SPEED=10` |
+| Mesma medida antes do checkpoint em rodízio        | 15,0 ms (p90 2,87; n=360)           | idem                                      |
+
+O corpo da distribuição está bem abaixo da meta. A cauda vem dos saltos pelo broker na VM do Docker Desktop, com o Mac usando de 6 a 7 GB de swap: o maior atraso de trânsito chegou a 92 ms na mesma rodada. É o mesmo limite registrado no ADR 0009. **Proposta de desvio:** aceitar a Fase 5 com o p99 < 5 ms sob carga comprovado na VM Linux da Fase 12 (passo 12.5 do roteiro), junto com o p99 < 2 ms do motor.

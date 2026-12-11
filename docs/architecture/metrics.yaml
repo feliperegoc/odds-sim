@@ -129,3 +129,30 @@ metrics:
     phase: 4
     command: docker compose --profile sim run --rm --entrypoint python feed-simulator /bench/broker_baseline.py
     note: p50 0,27 a 0,30 ms; máximo até 55 ms com o host sob pressão de memória.
+  - id: goal_to_suspend_p99
+    component: live
+    label: Gol criado no gerador → SUSPENSO confirmado pelo broker, p99, 100 partidas a 10x
+    value: 5.42
+    unit: ms (meta 5; n=360)
+    measured_on: 2026-12-11
+    phase: 5
+    command: make bench-latency MATCHES=100 SPEED=10 SEED=42
+    note: p50 1,53 ms e p90 2,77 ms. Dentro do motor, o span suspend leva menos de 0,1 ms; o resto são os saltos pelo broker com o Mac em swap. A prova vai para a VM da Fase 12.
+  - id: e2e_goal_suspend
+    component: live
+    label: Gol forçado no make e2e → SUSPENSO, partida completa dentro do compose
+    value: 1.41
+    unit: ms
+    measured_on: 2026-12-11
+    phase: 5
+    command: make e2e
+    note: Snapshot repreçado e ABERTO em 1,58 ms; 5 gols, 5 suspensões e reaberturas, fim FECHADO; p99 das 5 suspensões 2,17 ms.
+  - id: checkpoint_cost
+    component: engine
+    label: Checkpoint das 100 partidas na thread crítica (6 partições de uma vez), p99
+    value: 408
+    unit: µs (agora 1 partição por vez, só se mudou)
+    measured_on: 2026-12-11
+    phase: 5
+    command: teste temporário em release (ocorrência 17 em docs/ESTADO-ATUAL.md)
+    note: p50 205 µs; cerca de 14 KB por partição. Em rodízio, a pausa cai para cerca de 1/6.

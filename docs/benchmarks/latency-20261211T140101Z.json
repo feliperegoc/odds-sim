@@ -1,0 +1,130 @@
+{
+  "started_utc": "20261211T140101Z",
+  "commit": "9b5495e",
+  "params": {
+    "matches": 100,
+    "speed": 10.0,
+    "seed": 42
+  },
+  "path": "feed-simulator container -> Redpanda -> pricing-engine -> Redpanda ack (compose network)",
+  "simulator": {
+    "run_id": "03e34639-5dea-4cba-b06b-f24772ab26c5",
+    "seed": 42,
+    "speed": 10.0,
+    "matches": 100,
+    "completed": 100,
+    "abandoned": 0,
+    "events": 4858,
+    "delivered": 4858,
+    "failed": 0,
+    "pending": 0,
+    "wall_seconds": 540.007,
+    "events_per_second": 9.0,
+    "mean_home_goals": 1.7,
+    "mean_away_goals": 1.29,
+    "schedule_lag_ms": {
+      "p50": 1.562,
+      "p99": 6.288,
+      "max": 27.705
+    },
+    "events_by_type": {
+      "CORNER": 1135,
+      "FULL_TIME": 100,
+      "GOAL": 308,
+      "HALF_TIME": 100,
+      "KICK_OFF": 100,
+      "LINEUP_ANNOUNCED": 200,
+      "PENALTY_AWARDED": 23,
+      "PENALTY_MISSED": 6,
+      "PRESSURE_ENDED": 658,
+      "PRESSURE_STARTED": 658,
+      "RED_CARD": 7,
+      "SECOND_HALF_STARTED": 100,
+      "SUBSTITUTION": 1000,
+      "VAR_REVIEW_ENDED": 41,
+      "VAR_REVIEW_STARTED": 41,
+      "YELLOW_CARD": 381
+    }
+  },
+  "engine": {
+    "engine": {
+      "checkpoints": 4477,
+      "decode_errors": 0,
+      "events": 4974,
+      "held_while_suspended": 114,
+      "live_matches": 9,
+      "model_version": "2",
+      "pricing_errors": 0,
+      "quotes": 96490,
+      "restored_matches": 9,
+      "statuses": 844,
+      "suspensions": 370,
+      "updates": 4392,
+      "without_rates": 0
+    },
+    "latency": {
+      "delivered": 9713,
+      "delivery_failed": 0,
+      "engine_internal_ms": {
+        "count": 4295,
+        "max": 16.071,
+        "p50": 0.058,
+        "p90": 0.166,
+        "p99": 0.341,
+        "p999": 0.944
+      },
+      "event_to_publish_ms": {
+        "count": 4295,
+        "max": 50.751,
+        "p50": 1.453,
+        "p90": 3.437,
+        "p99": 8.027,
+        "p999": 22.335
+      },
+      "event_to_suspend_ms": {
+        "count": 360,
+        "max": 50.687,
+        "p50": 1.33,
+        "p90": 2.865,
+        "p99": 15.031,
+        "p999": 50.687
+      },
+      "event_transit_ms": {
+        "count": 4295,
+        "max": 25.839,
+        "p50": 0.854,
+        "p90": 2.143,
+        "p99": 6.463,
+        "p999": 12.247
+      },
+      "pricing_us": {
+        "count": 4558,
+        "max": 14487.0,
+        "p50": 27.0,
+        "p90": 92.0,
+        "p99": 224.0,
+        "p999": 601.0
+      },
+      "publish_ack_ms": {
+        "count": 4295,
+        "max": 46.559,
+        "p50": 0.482,
+        "p90": 1.062,
+        "p99": 3.275,
+        "p999": 6.663
+      }
+    },
+    "sinks": {
+      "dropped": 0,
+      "history_errors": 0,
+      "history_rows": 96490,
+      "valkey_errors": 0,
+      "valkey_writes": 4392
+    }
+  },
+  "host": {
+    "uname": "Darwin arm64",
+    "memory_free": "System-wide memory free percentage: 39%",
+    "swap": "total = 7168,00M  used = 6418,44M  free = 749,56M  (encrypted)"
+  }
+}
