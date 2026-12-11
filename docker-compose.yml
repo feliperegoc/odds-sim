@@ -249,7 +249,7 @@ services:
     image: odds-sim/feed-simulator:0.1.0
     profiles: [sim]
     networks: [odds]
-    volumes: [./scripts/bench:/bench:ro]
+    volumes: [./scripts/bench:/bench:ro, ./scripts/e2e:/e2e:ro]
     environment:
       INFRA_HOST: redpanda
       KAFKA_EXTERNAL_PORT: "9092"
