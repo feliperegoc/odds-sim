@@ -1,6 +1,6 @@
 # ADR 0010 – Ao vivo e suspensão: máquina de estados dentro do motor
 
-- **Status:** proposto (aguardando aprovação da Fase 5)
+- **Status:** aceito (Fase 5 aprovada com desvio em 2026-12-11)
 - **Data:** 2026-12-11
 
 ## Contexto
@@ -66,3 +66,5 @@ O handoff pede uma comparação entre Flink, Kafka Streams e o processamento den
 | Mesma medida antes do checkpoint em rodízio        | 15,0 ms (p90 2,87; n=360)           | idem                                      |
 
 O corpo da distribuição está bem abaixo da meta. A cauda vem dos saltos pelo broker na VM do Docker Desktop, com o Mac usando de 6 a 7 GB de swap: o maior atraso de trânsito chegou a 92 ms na mesma rodada. É o mesmo limite registrado no ADR 0009. **Proposta de desvio:** aceitar a Fase 5 com o p99 < 5 ms sob carga comprovado na VM Linux da Fase 12 (passo 12.5 do roteiro), junto com o p99 < 2 ms do motor.
+
+**Decisão do usuário (2026-12-11):** desvio aceito. O p99 < 5 ms do gol à suspensão sob carga será comprovado na VM Linux da Fase 12 (passo 12.5), junto com o p99 < 2 ms do motor (ADR 0009). Não há mais otimização do motor para esta meta: ele responde por menos de 0,2 ms do caminho.

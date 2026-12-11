@@ -25,8 +25,8 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 | 2 | Gerador de partidas falsas | ✅ aprovada |
 | 3 | Modelos quantitativos | ✅ aprovada |
 | 4 | Motor de preço em Rust | ✅ aprovada |
-| 5 | Ao vivo e suspensão | 🛠️ em andamento |
-| 6 | API de distribuição | ⏳ planejada |
+| 5 | Ao vivo e suspensão | ✅ aprovada |
+| 6 | API de distribuição | 🛠️ em andamento |
 | 7 | Apostas, risco e liquidação | ⏳ planejada |
 | 8 | BetBuilder | ⏳ planejada |
 | 9 | Console de trading e widget | ⏳ planejada |
@@ -47,9 +47,9 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 | [Grafana](infra/otel) | OpenTelemetry · otel-lgtm | Recebe traces e métricas de cada serviço e mostra a latência p50 e p99 de cada etapa. | 4 | ✅ pronto |
 | [Motor de preço](services/pricing-engine) | Rust · tokio · rdkafka | Recalcula probabilidades e odds a cada evento, aplica a margem e publica só o que mudou, com sequência por partida. Meta p99 < 2 ms. | 4 | ✅ pronto |
 | [Valkey](docker-compose.yml) | protocolo Redis | Preço atual em memória, para a API e o console lerem em microssegundos. | 4 | ✅ pronto |
-| [Ao vivo e suspensão](crates/live-control) | Rust · crate no motor | Máquina de estados dos mercados. Gol, pênalti, vermelho e VAR suspendem a partida antes de qualquer cálculo; pênalti, VAR e trader seguram a reabertura até acabarem. O estado é salvo a cada segundo e volta do Redpanda se o motor cair. | 5 | 🛠️ em construção |
-| [API de distribuição](services/distribution-api) | Rust axum · Envoy | Entrega snapshot e deltas numerados por WebSocket, com margem, limites e catálogo de cada sportsbook. | 6 | ⏳ planejado |
-| [Sportsbooks](tests/load) | clientes k6 | Clientes falsos que recebem as odds e mandam apostas, em milhares de conexões simultâneas. | 6 | ⏳ planejado |
+| [Ao vivo e suspensão](crates/live-control) | Rust · crate no motor | Máquina de estados dos mercados. Gol, pênalti, vermelho e VAR suspendem a partida antes de qualquer cálculo; pênalti, VAR e trader seguram a reabertura até acabarem. O estado é salvo a cada segundo e volta do Redpanda se o motor cair. | 5 | ✅ pronto |
+| [API de distribuição](services/distribution-api) | Rust axum · Envoy | Entrega snapshot e deltas numerados por WebSocket, com margem, limites e catálogo de cada sportsbook. | 6 | 🛠️ em construção |
+| [Sportsbooks](tests/load) | clientes k6 | Clientes falsos que recebem as odds e mandam apostas, em milhares de conexões simultâneas. | 6 | 🛠️ em construção |
 | [Risco e liquidação](services/risk-settlement) | exposição · CLV · ledger | Aceita ou recusa apostas, controla a exposição por seleção e liquida no fim do jogo. | 7 | ⏳ planejado |
 | [PostgreSQL](migrations/postgres) | clientes · apostas · ledger | Cadastro e ledger imutável de partidas dobradas, que sempre soma zero. | 7 | 🧱 infra pronta |
 | [BetBuilder](services/betbuilder) | Rust · rayon · Monte Carlo | Simula o resto da partida milhares de vezes para precificar combinadas do mesmo jogo, levando em conta a correlação. | 8 | ⏳ planejado |
@@ -63,17 +63,17 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 |---|---|---|---|---|
 | Gerador de partidas → Redpanda | MatchEvent | tópico match.events | evento | ✅ pronto |
 | Redpanda → Motor de preço | MatchEvent | tópico match.events | evento | ✅ pronto |
-| Motor de preço → Ao vivo e suspensão | evento de perigo | chamada no mesmo processo | evento | 🛠️ em construção |
-| Ao vivo e suspensão → Redpanda | MarketStatus | tópico markets.control | controle, dados e telemetria | 🛠️ em construção |
+| Motor de preço → Ao vivo e suspensão | evento de perigo | chamada no mesmo processo | evento | ✅ pronto |
+| Ao vivo e suspensão → Redpanda | MarketStatus | tópico markets.control | controle, dados e telemetria | ✅ pronto |
 | Motor de preço → Redpanda | EngineCheckpoint | tópico engine.checkpoints (compactado) | controle, dados e telemetria | ✅ pronto |
 | Redpanda → Data lake | histórico | Parquet no S3 | controle, dados e telemetria | ✅ pronto |
 | Data lake → Modelos | treino | Dagster | controle, dados e telemetria | ✅ pronto |
 | Modelos → Motor de preço | parâmetros | JSON versionado · Valkey + tópico | controle, dados e telemetria | ✅ pronto |
 | Motor de preço → Valkey | preço atual | Redis | odd | ✅ pronto |
-| Motor de preço → API de distribuição | PriceUpdate (deltas) | tópico prices.updates | odd | ⏳ planejado |
+| Motor de preço → API de distribuição | PriceUpdate (deltas) | tópico prices.updates | odd | 🛠️ em construção |
 | Motor de preço → ClickHouse | histórico em lote | inserção assíncrona | odd | ✅ pronto |
-| API de distribuição → Sportsbooks | snapshot + deltas | WebSocket | odd | ⏳ planejado |
-| Sportsbooks → API de distribuição | aposta | REST | aposta | ⏳ planejado |
+| API de distribuição → Sportsbooks | snapshot + deltas | WebSocket | odd | 🛠️ em construção |
+| Sportsbooks → API de distribuição | aposta | REST | aposta | 🛠️ em construção |
 | API de distribuição → Risco e liquidação | Bet | tópico bets.placed | aposta | ⏳ planejado |
 | Risco e liquidação → API de distribuição | BetDecision | tópico bets.decisions | controle, dados e telemetria | ⏳ planejado |
 | Risco e liquidação → PostgreSQL | ledger | SQL | controle, dados e telemetria | ⏳ planejado |
@@ -82,7 +82,7 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 | Console de trading → API de distribuição | suspender · ajustar | WebSocket | controle, dados e telemetria | ⏳ planejado |
 | Widget → API de distribuição | estatísticas | WebSocket | odd | ⏳ planejado |
 | Motor de preço → Grafana | traces e métricas | OTLP | controle, dados e telemetria | ✅ pronto |
-| API de distribuição → Grafana | traces e métricas | OTLP | controle, dados e telemetria | ⏳ planejado |
+| API de distribuição → Grafana | traces e métricas | OTLP | controle, dados e telemetria | 🛠️ em construção |
 
 ### Cenários passo a passo
 
@@ -91,21 +91,21 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 1. **Gerador de partidas → Redpanda:** O gerador publica o lance com o header x-created-at-ns.
 2. **Redpanda → Motor de preço:** O motor consome o evento da partida, na ordem.
 3. **Motor de preço → Valkey:** O preço atual vai para a memória.
-4. **Motor de preço → API de distribuição:** Só as odds que mudaram saem, com sequência crescente. _(planejado, Fase 6)_
-5. **API de distribuição → Sportsbooks:** Cada sportsbook recebe o delta com a sua margem. _(planejado, Fase 6)_
+4. **Motor de preço → API de distribuição:** Só as odds que mudaram saem, com sequência crescente. _(em construção, Fase 6)_
+5. **API de distribuição → Sportsbooks:** Cada sportsbook recebe o delta com a sua margem. _(em construção, Fase 6)_
 
 **Gol → suspensão → nova precificação → reabertura**
 
 1. **Gerador de partidas → Redpanda:** O gerador publica o GOAL.
 2. **Redpanda → Motor de preço:** O motor consome o gol e o entrega à máquina de estados.
-3. **Motor de preço → Ao vivo e suspensão:** Evento de perigo: a partida vai para SUSPENSO. _(em construção, Fase 5)_
-4. **Ao vivo e suspensão → Redpanda:** SUSPENSO sai em markets.control antes de qualquer cálculo (~0,1 ms dentro do motor). _(em construção, Fase 5)_
-5. **Motor de preço → API de distribuição:** O motor reprecifica e publica um snapshot; só depois sai ABERTO. _(planejado, Fase 6)_
-6. **API de distribuição → Sportsbooks:** Os sportsbooks recebem o snapshot reaberto. _(planejado, Fase 6)_
+3. **Motor de preço → Ao vivo e suspensão:** Evento de perigo: a partida vai para SUSPENSO.
+4. **Ao vivo e suspensão → Redpanda:** SUSPENSO sai em markets.control antes de qualquer cálculo (~0,1 ms dentro do motor).
+5. **Motor de preço → API de distribuição:** O motor reprecifica e publica um snapshot; só depois sai ABERTO. _(em construção, Fase 6)_
+6. **API de distribuição → Sportsbooks:** Os sportsbooks recebem o snapshot reaberto. _(em construção, Fase 6)_
 
 **Uma aposta ao vivo**
 
-1. **Sportsbooks → API de distribuição:** O sportsbook manda a aposta com a odd que viu. _(planejado, Fase 6)_
+1. **Sportsbooks → API de distribuição:** O sportsbook manda a aposta com a odd que viu. _(em construção, Fase 6)_
 2. **API de distribuição → Risco e liquidação:** Depois do atraso ao vivo, o risco confere mercado, odd e limite. _(planejado, Fase 7)_
 3. **Risco e liquidação → PostgreSQL:** Aceita, a aposta entra no ledger. _(planejado, Fase 7)_
 4. **Risco e liquidação → API de distribuição:** A decisão volta ao sportsbook. _(planejado, Fase 7)_
