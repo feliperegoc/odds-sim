@@ -12,11 +12,12 @@ from google.protobuf.timestamp_pb2 import Timestamp
 from feed_simulator.adapters.kafka import KafkaEventPublisher
 from feed_simulator.domain.events import EventType, MatchEvent, Side
 from infra_tools import InfraSettings
-from oddsim.v1 import common_pb2, market_status_pb2, price_update_pb2
+from oddsim.v1 import common_pb2, engine_checkpoint_pb2, market_status_pb2, price_update_pb2
 from tests.infra.conftest import run_compose
 
 EVENTS, PRICES, CONTROL = "match.events", "prices.updates", "markets.control"
 ENGINE = "http://localhost:9100"
+CHECKPOINTS = "engine.checkpoints"
 HOME = tuple(f"lagoa-funda-{n:02d}" for n in (1, 2, 3, 4, 5, 6, 8, 10, 7, 9, 11))
 AWAY = tuple(f"estrela-polar-{n:02d}" for n in (1, 2, 3, 4, 5, 6, 8, 10, 7, 9, 11))
 
@@ -63,6 +64,29 @@ def _read(settings: InfraSettings, topic: str, start: dict[int, int], match_id: 
                 found.append(parse.FromString(msg.value()))  # type: ignore[attr-defined]
     c.close()
     return found
+
+
+def _wait_for_checkpointed_trader_hold(settings: InfraSettings, start: dict[int, int],
+                                       match_id: str, timeout: float = 20) -> None:  # fmt: skip
+    """Waits until a checkpoint written after `start` holds the match under a trader hold.
+
+    Replaces a fixed 2.5 s sleep that assumed the checkpoint was written by then; waiting for
+    the condition keeps the test deterministic on a loaded host (ocorrência 22)."""
+    c = Consumer({"bootstrap.servers": settings.kafka_bootstrap_servers,
+                  "group.id": f"live-{uuid.uuid4()}", "enable.auto.commit": False})  # fmt: skip
+    c.assign([TopicPartition(CHECKPOINTS, p, o) for p, o in start.items()])
+    deadline = time.monotonic() + timeout
+    try:
+        while time.monotonic() < deadline:
+            for msg in c.consume(num_messages=100, timeout=0.3):
+                if msg.error() is not None:
+                    continue
+                checkpoint = engine_checkpoint_pb2.EngineCheckpoint.FromString(msg.value() or b"")
+                if any(m.match_id == match_id and m.manual_hold for m in checkpoint.matches):
+                    return
+    finally:
+        c.close()
+    raise AssertionError(f"no checkpoint with the trader hold of {match_id} in {timeout} s")
 
 
 def _event(match_id: str, seq: int, kind: EventType, side: Side | None, clock: int,
@@ -145,8 +169,9 @@ def test_engine_recovers_its_state_after_being_killed(
     _start_match(publisher, match_id)
     publisher.publish(_event(match_id, 4, EventType.GOAL, Side.HOME, 600, (1, 0)), time.time_ns())
     publisher.flush(10)
+    checkpoints0 = _ends(settings, CHECKPOINTS)
     _trader(settings, match_id, common_pb2.MARKET_STATE_SUSPENDED)
-    time.sleep(2.5)  # at least one checkpoint (every second) after the trader's suspension
+    _wait_for_checkpointed_trader_hold(settings, checkpoints0, match_id)
     before = _read(settings, PRICES, prices0, match_id, price_update_pb2.PriceUpdate, 1)
     last_sequence = before[-1].sequence
 

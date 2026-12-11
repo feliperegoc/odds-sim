@@ -109,9 +109,24 @@ def test_matches_through_redpanda_are_priced_in_numbered_deltas(settings: InfraS
     time.sleep(2)  # history is flushed to ClickHouse every second, off the critical path
     any_match = next(iter(ids))
     current = redis.Redis(host=settings.infra_host, port=settings.valkey_port).hgetall(
-        f"odds:price:{any_match}"
+        f"odds:book:{any_match}"
     )
     assert int(current[b"_sequence"]) == len(updates[any_match])
+    assert current[b"_valid"] == b"1"
+    assert current[b"_state"].startswith(b"MARKET_STATE_")
+    # The current book is every selection's latest fair probability and odds (ADR 0011).
+    latest: dict[bytes, tuple[float, float]] = {}
+    for update in updates[any_match]:
+        for price in update.prices:
+            m = price.market
+            line = f"{m.line:g}" if m.line != int(m.line) else str(int(m.line))
+            kind = common_pb2.MarketType.Name(m.market_type).removeprefix("MARKET_TYPE_")
+            field = f"{kind}|{line}|{m.player_id}|{price.selection_id}".encode()
+            latest[field] = (price.probability, price.odds)
+    for field, (probability, odds) in latest.items():
+        stored_probability, stored_odds, _ = current[field].split(b";")
+        assert float(stored_probability) == probability, field
+        assert float(stored_odds) == odds, field
     clickhouse = clickhouse_connect.get_client(
         host=settings.infra_host,
         port=settings.clickhouse_http_port,

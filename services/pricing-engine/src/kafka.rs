@@ -21,7 +21,7 @@ use rdkafka::producer::{BaseRecord, DeliveryResult, Producer, ProducerContext, T
 use rdkafka::{ClientContext, Offset, TopicPartitionList};
 
 use crate::config::EngineConfig;
-use crate::engine::{Counters, Engine, Outcome};
+use crate::engine::{Counters, ENGINE_ORIGIN, Engine, Outcome};
 use crate::sinks::SinkHandle;
 use crate::telemetry::{Delivery, Stages, Telemetry, now_ns};
 
@@ -83,6 +83,17 @@ fn partitions_of(consumer: &BaseConsumer, topic: &str) -> anyhow::Result<Vec<i32
     Ok(found.partitions().iter().map(|p| p.id()).collect())
 }
 
+/// Keeps, per events partition, the checkpoint that resumes furthest. Offsets only grow, so
+/// this does not depend on the order the checkpoint topic's partitions are read in.
+fn keep_newest(latest: &mut HashMap<i32, EngineCheckpoint>, checkpoint: EngineCheckpoint) {
+    match latest.get(&checkpoint.partition) {
+        Some(current) if current.next_offset > checkpoint.next_offset => {}
+        _ => {
+            latest.insert(checkpoint.partition, checkpoint);
+        }
+    }
+}
+
 /// Latest checkpoint per events partition, read to the end of the compacted topic.
 fn read_checkpoints(config: &EngineConfig) -> anyhow::Result<HashMap<i32, EngineCheckpoint>> {
     let consumer: BaseConsumer = ClientConfig::new()
@@ -115,7 +126,7 @@ fn read_checkpoints(config: &EngineConfig) -> anyhow::Result<HashMap<i32, Engine
             continue;
         };
         if let Ok(checkpoint) = EngineCheckpoint::decode(message.payload().unwrap_or_default()) {
-            latest.insert(checkpoint.partition, checkpoint);
+            keep_newest(&mut latest, checkpoint);
         }
         if remaining
             .get(&message.partition())
@@ -282,7 +293,7 @@ pub fn run(
                                     message.partition(),
                                     now_ns,
                                     |s| {
-                                        send_status(&producer, config, &s, received, true);
+                                        send_status(&producer, config, sinks, &s, received, true);
                                         suspended_at.set(Some(now_ns()));
                                     },
                                 );
@@ -297,13 +308,17 @@ pub fn run(
                     } else if topic == config.control_topic {
                         match MarketStatus::decode(payload) {
                             Ok(command) => {
+                                // The engine's own commands reached the book when sent.
+                                if command.origin != ENGINE_ORIGIN {
+                                    sinks.offer_status(Arc::new(command.clone()));
+                                }
                                 let received = Received {
                                     created_ns: None,
                                     decoded_ns: now_ns(),
                                     ..received
                                 };
                                 let out = engine.handle_status(&command, now_ns, |s| {
-                                    send_status(&producer, config, &s, received, false);
+                                    send_status(&producer, config, sinks, &s, received, false);
                                 });
                                 Some((out, received))
                             }
@@ -379,6 +394,7 @@ pub fn run(
 fn send_status(
     producer: &EngineProducer,
     config: &EngineConfig,
+    sinks: &SinkHandle,
     command: &MarketStatus,
     received: Received,
     from_event: bool,
@@ -397,6 +413,8 @@ fn send_status(
         &command.encode_to_vec(),
         stages,
     );
+    // After the send, so the book in Valkey never delays a suspension.
+    sinks.offer_status(Arc::new(command.clone()));
 }
 
 /// Publishes the price update and then the reopening commands. Returns 1 if an update went out.
@@ -440,7 +458,7 @@ fn publish_outcome(
         sent = 1;
     }
     for command in &out.statuses_after {
-        send_status(producer, config, command, received, false);
+        send_status(producer, config, sinks, command, received, false);
     }
     sent
 }
@@ -478,5 +496,32 @@ fn publish_status(
             checkpoints,
             decode_errors,
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn checkpoint(partition: i32, next_offset: i64) -> EngineCheckpoint {
+        EngineCheckpoint {
+            partition,
+            next_offset,
+            ..EngineCheckpoint::default()
+        }
+    }
+
+    #[test]
+    fn the_newest_checkpoint_wins_whatever_the_reading_order() {
+        // Checkpoints of one events partition can sit on several partitions of the
+        // compacted topic (e.g. written under an older key), read in any order.
+        let mut latest = HashMap::new();
+        keep_newest(&mut latest, checkpoint(0, 900));
+        keep_newest(&mut latest, checkpoint(0, 120));
+        keep_newest(&mut latest, checkpoint(1, 50));
+        assert_eq!(latest[&0].next_offset, 900);
+        assert_eq!(latest[&1].next_offset, 50);
+        keep_newest(&mut latest, checkpoint(0, 901));
+        assert_eq!(latest[&0].next_offset, 901);
     }
 }
