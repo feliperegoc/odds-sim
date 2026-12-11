@@ -24,8 +24,8 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 | 1 | Contratos e infraestrutura local | ✅ aprovada |
 | 2 | Gerador de partidas falsas | ✅ aprovada |
 | 3 | Modelos quantitativos | ✅ aprovada |
-| 4 | Motor de preço em Rust | 🛠️ em andamento |
-| 5 | Ao vivo e suspensão | ⏳ planejada |
+| 4 | Motor de preço em Rust | ✅ aprovada |
+| 5 | Ao vivo e suspensão | 🛠️ em andamento |
 | 6 | API de distribuição | ⏳ planejada |
 | 7 | Apostas, risco e liquidação | ⏳ planejada |
 | 8 | BetBuilder | ⏳ planejada |
@@ -43,11 +43,11 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 | [Gerador de partidas](services/feed-simulator) | Python 3.12 · asyncio | Faz o papel do feed oficial. Simula partidas minuto a minuto (Poisson calibrado) e publica cada lance como Protobuf. | 2 | ✅ pronto |
 | [Data lake](infra) | RustFS (S3) · Parquet | Guarda o histórico bruto de partidas e eventos para treinar os modelos. | 3 | ✅ pronto |
 | [Modelos](quant) | Dixon-Coles · LightGBM · MLflow · Dagster | Treinam fora do caminho crítico, comparam campeão e desafiante e publicam só os parâmetros para o motor. | 3 | ✅ pronto |
-| [ClickHouse](infra/clickhouse) | histórico de odds | Banco colunar com toda odd publicada e a odd de fechamento de cada seleção (base do CLV). | 4 | 🛠️ em construção |
-| [Grafana](infra/otel) | OpenTelemetry · otel-lgtm | Recebe traces e métricas de cada serviço e mostra a latência p50 e p99 de cada etapa. | 4 | 🛠️ em construção |
-| [Motor de preço](services/pricing-engine) | Rust · tokio · rdkafka | Recalcula probabilidades e odds a cada evento, aplica a margem e publica só o que mudou, com sequência por partida. Meta p99 < 2 ms. | 4 | 🛠️ em construção |
-| [Valkey](docker-compose.yml) | protocolo Redis | Preço atual em memória, para a API e o console lerem em microssegundos. | 4 | 🛠️ em construção |
-| [Ao vivo e suspensão](services/live-control) | decisão no ADR da Fase 5 | Detecta gol, pênalti, vermelho e VAR e suspende os mercados da partida até a nova precificação. | 5 | ⏳ planejado |
+| [ClickHouse](infra/clickhouse) | histórico de odds | Banco colunar com toda odd publicada e a odd de fechamento de cada seleção (base do CLV). | 4 | ✅ pronto |
+| [Grafana](infra/otel) | OpenTelemetry · otel-lgtm | Recebe traces e métricas de cada serviço e mostra a latência p50 e p99 de cada etapa. | 4 | ✅ pronto |
+| [Motor de preço](services/pricing-engine) | Rust · tokio · rdkafka | Recalcula probabilidades e odds a cada evento, aplica a margem e publica só o que mudou, com sequência por partida. Meta p99 < 2 ms. | 4 | ✅ pronto |
+| [Valkey](docker-compose.yml) | protocolo Redis | Preço atual em memória, para a API e o console lerem em microssegundos. | 4 | ✅ pronto |
+| [Ao vivo e suspensão](services/live-control) | decisão no ADR da Fase 5 | Detecta gol, pênalti, vermelho e VAR e suspende os mercados da partida até a nova precificação. | 5 | 🛠️ em construção |
 | [API de distribuição](services/distribution-api) | Rust axum · Envoy | Entrega snapshot e deltas numerados por WebSocket, com margem, limites e catálogo de cada sportsbook. | 6 | ⏳ planejado |
 | [Sportsbooks](tests/load) | clientes k6 | Clientes falsos que recebem as odds e mandam apostas, em milhares de conexões simultâneas. | 6 | ⏳ planejado |
 | [Risco e liquidação](services/risk-settlement) | exposição · CLV · ledger | Aceita ou recusa apostas, controla a exposição por seleção e liquida no fim do jogo. | 7 | ⏳ planejado |
@@ -62,15 +62,15 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 | De → para | Mensagem | Por onde | Tipo | Situação |
 |---|---|---|---|---|
 | Gerador de partidas → Redpanda | MatchEvent | tópico match.events | evento | ✅ pronto |
-| Redpanda → Motor de preço | MatchEvent | tópico match.events | evento | 🛠️ em construção |
-| Redpanda → Ao vivo e suspensão | MatchEvent | tópico match.events | evento | ⏳ planejado |
-| Ao vivo e suspensão → Motor de preço | MarketStatus | tópico markets.control | controle, dados e telemetria | ⏳ planejado |
+| Redpanda → Motor de preço | MatchEvent | tópico match.events | evento | ✅ pronto |
+| Redpanda → Ao vivo e suspensão | MatchEvent | tópico match.events | evento | 🛠️ em construção |
+| Ao vivo e suspensão → Motor de preço | MarketStatus | tópico markets.control | controle, dados e telemetria | 🛠️ em construção |
 | Redpanda → Data lake | histórico | Parquet no S3 | controle, dados e telemetria | ✅ pronto |
 | Data lake → Modelos | treino | Dagster | controle, dados e telemetria | ✅ pronto |
-| Modelos → Motor de preço | parâmetros | JSON versionado · Valkey + tópico | controle, dados e telemetria | 🛠️ em construção |
-| Motor de preço → Valkey | preço atual | Redis | odd | 🛠️ em construção |
+| Modelos → Motor de preço | parâmetros | JSON versionado · Valkey + tópico | controle, dados e telemetria | ✅ pronto |
+| Motor de preço → Valkey | preço atual | Redis | odd | ✅ pronto |
 | Motor de preço → API de distribuição | PriceUpdate (deltas) | tópico prices.updates | odd | ⏳ planejado |
-| Motor de preço → ClickHouse | histórico em lote | inserção assíncrona | odd | 🛠️ em construção |
+| Motor de preço → ClickHouse | histórico em lote | inserção assíncrona | odd | ✅ pronto |
 | API de distribuição → Sportsbooks | snapshot + deltas | WebSocket | odd | ⏳ planejado |
 | Sportsbooks → API de distribuição | aposta | REST | aposta | ⏳ planejado |
 | API de distribuição → Risco e liquidação | Bet | tópico bets.placed | aposta | ⏳ planejado |
@@ -80,7 +80,7 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 | CoPilot de IA → BetBuilder | combinação | tool calling | aposta | ⏳ planejado |
 | Console de trading → API de distribuição | suspender · ajustar | WebSocket | controle, dados e telemetria | ⏳ planejado |
 | Widget → API de distribuição | estatísticas | WebSocket | odd | ⏳ planejado |
-| Motor de preço → Grafana | traces e métricas | OTLP | controle, dados e telemetria | 🛠️ em construção |
+| Motor de preço → Grafana | traces e métricas | OTLP | controle, dados e telemetria | ✅ pronto |
 | API de distribuição → Grafana | traces e métricas | OTLP | controle, dados e telemetria | ⏳ planejado |
 
 ### Cenários passo a passo
@@ -88,17 +88,17 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 **Um lance comum vira odd nova**
 
 1. **Gerador de partidas → Redpanda:** O gerador publica o lance com o header x-created-at-ns.
-2. **Redpanda → Motor de preço:** O motor consome o evento da partida, na ordem. _(em construção, Fase 4)_
-3. **Motor de preço → Valkey:** O preço atual vai para a memória. _(em construção, Fase 4)_
+2. **Redpanda → Motor de preço:** O motor consome o evento da partida, na ordem.
+3. **Motor de preço → Valkey:** O preço atual vai para a memória.
 4. **Motor de preço → API de distribuição:** Só as odds que mudaram saem, com sequência crescente. _(planejado, Fase 6)_
 5. **API de distribuição → Sportsbooks:** Cada sportsbook recebe o delta com a sua margem. _(planejado, Fase 6)_
 
 **Gol → suspensão → nova precificação → reabertura**
 
 1. **Gerador de partidas → Redpanda:** O gerador publica o GOAL.
-2. **Redpanda → Ao vivo e suspensão:** O controle ao vivo vê um evento de perigo. _(planejado, Fase 5)_
-3. **Ao vivo e suspensão → Motor de preço:** Todos os mercados da partida são suspensos. _(planejado, Fase 5)_
-4. **Redpanda → Motor de preço:** O motor reprecifica com o novo placar. _(em construção, Fase 4)_
+2. **Redpanda → Ao vivo e suspensão:** O controle ao vivo vê um evento de perigo. _(em construção, Fase 5)_
+3. **Ao vivo e suspensão → Motor de preço:** Todos os mercados da partida são suspensos. _(em construção, Fase 5)_
+4. **Redpanda → Motor de preço:** O motor reprecifica com o novo placar.
 5. **Motor de preço → API de distribuição:** As odds novas saem e os mercados reabrem. _(planejado, Fase 6)_
 6. **API de distribuição → Sportsbooks:** Os sportsbooks recebem o snapshot reaberto. _(planejado, Fase 6)_
 
@@ -113,7 +113,7 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 
 1. **Redpanda → Data lake:** O histórico de partidas vira Parquet no data lake.
 2. **Data lake → Modelos:** Dixon-Coles e LightGBM treinam e são comparados no MLflow.
-3. **Modelos → Motor de preço:** O campeão publica os parâmetros versionados. _(em construção, Fase 4)_
+3. **Modelos → Motor de preço:** O campeão publica os parâmetros versionados.
 
 ### Números medidos
 

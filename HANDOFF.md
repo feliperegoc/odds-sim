@@ -390,3 +390,4 @@ Depois, execute a Fase 0 e envie o checkpoint.
 | 2026-12-10 | Medição de latência por usuário, teste de ruptura (`ws-ramp`), curva de capacidade, teste a partir de 3 regiões (custo aprovado antes) e Fase 13 condicional com gateways de borda por região. | `docs/adr/0005-carga-e-multirregiao.md` |
 | 2026-12-10 | Fase 3 inclui um modelo desafiante de ML (LightGBM) comparado ao Dixon-Coles no MLflow por log-loss, RPS e calibração; o vencedor publica os parâmetros. ML também no risco (Fase 7). | `docs/adr/0006-machine-learning.md` |
 | 2026-12-10 | README vivo: diagrama animado e simulador interativo gerados de um único manifesto da arquitetura, atualizados a cada fase e conferidos na CI. | `docs/adr/0007-readme-vivo.md` |
+| 2026-12-11 | Fase 4 aceita com desvio: p99 < 2 ms comprovado na VM Linux da Fase 12. Diretriz permanente: priorizar desempenho (latência e throughput) em toda decisão. | `docs/adr/0009-motor-de-preco.md` |

@@ -1,6 +1,6 @@
 # ADR 0009 – Motor de preço em Rust (Fase 4)
 
-- **Status:** proposto (aguardando aprovação da Fase 4)
+- **Status:** aceito em 2026-12-11, com desvio: a meta p99 < 2 ms de ponta a ponta será comprovada na VM Linux de benchmark da Fase 12 (decisão do usuário). Diretriz do usuário: priorizar desempenho em todas as decisões.
 - **Data:** 2026-12-11
 
 ## Decisões
