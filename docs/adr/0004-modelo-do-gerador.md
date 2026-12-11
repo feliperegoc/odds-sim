@@ -31,3 +31,9 @@ O conflito é este: se a pressão e os vermelhos alterarem a taxa, a média de g
 
 - A tabela esperado × simulado é gerada por `uv run odds-sim-calibrate` e não precisa de edição manual.
 - A Fase 3 pode testar a recuperação das forças dos times com dados deste gerador, porque os parâmetros verdadeiros (ataque e defesa) são exatamente os do YAML.
+
+## Atualização (2026-12-11, Fase 5)
+
+O limite de atraso do gerador (p99 < 50 ms com 500 partidas a 50×) saiu do teste de integração `test_500_matches_at_50x_lose_no_messages`. Na CI, com o mesmo código, o p99 oscilou entre passar e chegar a 72,6 ms, porque o runner é compartilhado e o motor consome os mesmos eventos durante o teste. O teste continua exigindo o que o `HANDOFF.md` pede: nenhuma mensagem perdida, duplicada ou fora de ordem.
+
+O atraso continua medido pelo `make bench-latency`, na seção `simulator.schedule_lag_ms` de `docs/benchmarks/*.json`. A meta de p99 < 50 ms com 500 partidas a 50× passa a ser comprovada na VM de benchmark (passo 12.5 do roteiro). Aprovado pelo usuário no checkpoint da Fase 5 (ocorrência 19 de `docs/ESTADO-ATUAL.md`).

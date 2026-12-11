@@ -62,4 +62,6 @@ for k in ("event_to_publish_ms", "event_to_suspend_ms", "event_transit_ms", "eng
     p = l[k]
     print(f"  {k:<22} n={p['count']:<6} p50={p['p50']:.3f} p99={p['p99']:.3f} max={p['max']:.3f}")
 print(f"  pricing_us             p50={l['pricing_us']['p50']} p99={l['pricing_us']['p99']}")
+s = report["simulator"]["schedule_lag_ms"]
+print(f"  simulator_lag_ms       p50={s['p50']:.3f} p99={s['p99']:.3f} max={s['max']:.3f} (target p99 < 50)")
 PY
