@@ -26,7 +26,7 @@ HISTORY_SEED ?= 2024
 
 .PHONY: help doctor setup lint fmt test test-py test-rs test-ts test-all \
         proto proto-lint proto-breaking up down ps migrate-up migrate-down \
-        test-infra test-slow test-parity typecheck docs docs-check check-images history bench-latency engine-up e2e bench load report sim train
+        test-infra test-slow test-parity typecheck docs docs-check check-images history bench-latency engine-up api-up e2e bench load report sim train
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -157,6 +157,9 @@ bench-latency: ## Critical-path latency inside compose (MATCHES=, SPEED=, SEED=,
 
 engine-up: ## Build and start the pricing engine (profile engine)
 	$(COMPOSE) --profile engine up -d --build --wait pricing-engine
+
+api-up: ## Build and start the distribution API with the engine (profiles engine and api)
+	$(COMPOSE) --profile engine --profile api up -d --build --wait pricing-engine distribution-api
 
 load: ## k6 load tests (SCENARIO=<name>)
 	@echo "not implemented yet: arrives in phase 6" && exit 1

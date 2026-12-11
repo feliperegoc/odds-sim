@@ -117,6 +117,19 @@ impl LiveBook {
         ids
     }
 
+    /// The match in the Valkey layout (for inspection and for comparing with the engine's).
+    pub fn stored(&self, match_id: &str) -> Option<StoredBook> {
+        let m = self.matches.get(match_id)?;
+        Some(StoredBook {
+            match_id: match_id.to_owned(),
+            sequence: m.engine_sequence,
+            valid: m.valid,
+            state: m.state,
+            state_at_ns: m.state_at_ns,
+            selections: m.selections.values().cloned().collect(),
+        })
+    }
+
     /// Loads a match from Valkey, replacing what the book had.
     pub fn load(&mut self, stored: StoredBook) {
         let selections = stored

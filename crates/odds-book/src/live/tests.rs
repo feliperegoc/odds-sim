@@ -415,3 +415,17 @@ proptest! {
         prop_assert_eq!(live.state_at_ns, engine.state_at_ns);
     }
 }
+
+#[test]
+fn the_live_book_reads_back_as_the_stored_layout() {
+    let mut engine = Engine::default();
+    engine.apply(&Message::Price(full(4, 0.2)));
+    engine.apply(&Message::State(status(
+        MarketState::Suspended,
+        1_700_000_000_000_000_007,
+        "pricing-engine",
+    )));
+    let book = loaded(&engine);
+    assert_eq!(book.stored(MATCH), Some(engine.stored()));
+    assert_eq!(book.stored("unknown"), None);
+}
