@@ -55,7 +55,7 @@ report = {
         "swap": run(["sh", "-c", "sysctl -n vm.swapusage 2>/dev/null"]),
     },
 }
-json.dump(report, open(out, "w"), indent=2)
+open(out, "w").write(json.dumps(report, indent=2) + "\n")
 l = report["engine"]["latency"]
 print(f"wrote {out}")
 for k in ("event_to_publish_ms", "event_transit_ms", "engine_internal_ms", "publish_ack_ms"):
