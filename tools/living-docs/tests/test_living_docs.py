@@ -15,7 +15,7 @@ from living_docs.cli import Paths, render_all, stale_files
 from living_docs.model import Status, load_metrics, load_system
 from living_docs.readme import END_MARKER, START_MARKER, render_section, splice
 from living_docs.simulator import build_data, render_simulator
-from living_docs.svg import render_svg
+from living_docs.svg import TRAFFIC_DOTS, render_svg
 
 ROOT = Path(__file__).resolve().parents[3]
 PATHS = Paths(ROOT)
@@ -92,7 +92,9 @@ def test_svg_is_well_formed_and_animated(system) -> None:  # type: ignore[no-unt
     svg = render_svg(system)
     minidom.parseString(svg)  # raises on invalid XML (e.g. duplicate attributes)
     hops = sum(len(s.steps) for s in system.scenarios)
-    assert svg.count("<animateMotion") == hops
+    event_steps = len(next(s for s in system.scenarios if s.id == "event").steps)
+    assert svg.count('class="traffic"') == TRAFFIC_DOTS * event_steps
+    assert svg.count("<animateMotion") == hops + TRAFFIC_DOTS * event_steps
     for component in system.components:
         assert component.name.replace("&", "&amp;") in svg
 
@@ -179,3 +181,10 @@ def test_blocks_open_a_modal_instead_of_a_panel(system, metrics) -> None:  # typ
     assert '<dialog class="info" id="info"' in page
     assert "showModal()" in page and "openInfo(c)" in page
     assert 'id="detail"' not in page
+
+
+def test_animation_is_brisk(system) -> None:  # type: ignore[no-untyped-def]
+    """The whole scenario cycle fits in 12 s and background traffic never stops."""
+    durations = {float(d) for d in re.findall(r'dur="([0-9.]+)s"', render_svg(system))}
+    assert max(durations) <= 12
+    assert TRAFFIC_DOTS >= 3
