@@ -13,7 +13,8 @@
 5. **Registre decisões.** Toda escolha relevante (tecnologia, trade-off, desvio deste plano) vira um ADR curto em `docs/adr/NNNN-titulo.md`.
 6. **Commits pequenos.** Cada fase fica numa branch `fase-NN-nome`, com commits pequenos e mensagens claras. Ao fim, abra um PR (ou peça para o usuário fazer o merge).
 7. **Nunca commite segredos.** Use `.env` (no `.gitignore`) e um `.env.example` sem valores reais.
-8. **Na dúvida, pergunte.** Se algo neste documento estiver ambíguo ou parecer errado, pergunte antes de decidir sozinho algo difícil de desfazer.
+8. **Mantenha o roteiro em vigor.** `docs/ESTADO-ATUAL.md` tem os passos de todas as fases com as mudanças já ocorridas, o passo atual e o próximo. Atualize a cada passo concluído, a cada ocorrência que mude o plano e antes de encerrar a sessão (regras no próprio arquivo).
+9. **Na dúvida, pergunte.** Se algo neste documento estiver ambíguo ou parecer errado, pergunte antes de decidir sozinho algo difícil de desfazer.
 
 ### Mensagem padrão de checkpoint
 

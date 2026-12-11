@@ -1,0 +1,213 @@
+# Roteiro e estado atual
+
+> **Leia isto antes de mexer em qualquer código.** Este é o ponto de retomada para uma nova
+> sessão, outro agente de IA ou alguém codando à mão. Traz os passos de **todas as fases**, o
+> que já foi feito e verificado, o próximo passo exato e o **registro de ocorrências** que
+> mudaram o plano. O `HANDOFF.md` é o plano original; este arquivo é o plano **em vigor**, com
+> todas as mudanças aprovadas ou descobertas no caminho. As regras de manutenção estão no fim.
+
+## Onde estamos
+
+|                         |                                                                                                                                               |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Atualizado em**       | 2026-12-11                                                                                                                                    |
+| **Fase atual**          | 5 – Ao vivo e suspensão (em andamento)                                                                                                        |
+| **Branch**              | `fase-05-ao-vivo` (base `main` em `73a75d4`)                                                                                                  |
+| **Última aprovação**    | Fase 4, com desvio (p99 < 2 ms a comprovar na Fase 12)                                                                                        |
+| **Próximo passo exato** | Conferir o `make e2e` rodando dentro do compose e o trace com `market.suspended` no Tempo; depois os passos 5.9 a 5.11 (docs, PR, checkpoint) |
+
+## Ordem de leitura para quem chega agora
+
+1. `CLAUDE.md` (ou `AGENTS.md`, para agentes que não são o Claude): regras permanentes.
+2. Este arquivo: o roteiro em vigor e onde paramos.
+3. `HANDOFF.md` § 0 (como trabalhar), § 4 (regras de negócio) e a seção da fase atual.
+4. Os ADRs citados na fase atual (`docs/adr/`). Não reabra uma decisão registrada sem perguntar ao usuário.
+
+Legenda: ✅ feito e verificado · 🔄 em andamento · ⬜ não começou · ⚠️ feito com desvio · ➕ passo acrescentado ao plano original (a origem está no registro de ocorrências)
+
+## Roteiro de todas as fases
+
+### Fase 0 – Ambiente e esqueleto ✅ (aprovada em 2026-12-09, PR #1)
+
+| #   | Passo                                                                                                | Situação |
+| --- | ---------------------------------------------------------------------------------------------------- | -------- |
+| 0.1 | Verificar as ferramentas (`make doctor`) e a máquina (CPU, RAM, arquitetura)                         | ✅       |
+| 0.2 | Estrutura de pastas, `Makefile`, `.gitignore`, `.env.example`, `CLAUDE.md`, `PROGRESSO.md`, ADR 0001 | ✅       |
+| 0.3 | pre-commit (ruff, black, clippy, rustfmt, prettier) e CI no GitHub Actions                           | ✅       |
+| 0.4 | ➕ Convenções: código em inglês, configuração por parâmetros, arquitetura limpa (ADR 0002)           | ✅       |
+
+### Fase 1 – Contratos e infraestrutura local ✅ (aprovada em 2026-12-10, PR #2)
+
+| #   | Passo                                                                                                        | Situação                    |
+| --- | ------------------------------------------------------------------------------------------------------------ | --------------------------- |
+| 1.1 | Compose com Redpanda + Console, Postgres, Valkey, ClickHouse, armazenamento S3 e otel-lgtm, com healthchecks | ⚠️ RustFS no lugar do MinIO |
+| 1.2 | Contratos Protobuf em `proto/` (`buf lint` e `buf breaking` na CI)                                           | ✅                          |
+| 1.3 | Tópicos particionados por `match_id` (`scripts/create-topics.sh`)                                            | ✅                          |
+| 1.4 | Migrações do Postgres (golang-migrate) e tabelas do ClickHouse                                               | ✅                          |
+
+### Fase 2 – Gerador de partidas falsas ✅ (aprovada em 2026-12-10, PR #3)
+
+| #   | Passo                                                                                     | Situação |
+| --- | ----------------------------------------------------------------------------------------- | -------- |
+| 2.1 | Simulação minuto a minuto (gols, cartões, pênaltis, VAR, pressão, substituições)          | ✅       |
+| 2.2 | CLI (partidas, velocidade, seed, duração) e publicação com o horário de criação no header | ✅       |
+| 2.3 | ➕ Aquecimento do produtor idempotente (tópico `simulator.heartbeat`) e Nagle desativado  | ✅       |
+
+### Fase 3 – Modelos quantitativos ✅ (aprovada em 2026-12-10, PR #4)
+
+| #   | Passo                                                                                  | Situação |
+| --- | -------------------------------------------------------------------------------------- | -------- |
+| 3.1 | Dixon-Coles em Python e precificação de referência de todos os mercados                | ✅       |
+| 3.2 | Pipeline Dagster → MLflow → parâmetros em Protobuf no Kafka e JSON no Valkey           | ✅       |
+| 3.3 | ➕ Desafiante de ML (LightGBM) comparado ao Dixon-Coles; o vencedor publica (ADR 0006) | ✅       |
+
+### Fase 4 – Motor de preço em Rust ⚠️ (aprovada com desvio em 2026-12-11, PR #5)
+
+| #   | Passo                                                                                         | Situação                                      |
+| --- | --------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| 4.1 | Núcleo de preço em Rust com paridade contra o Python (10.000 estados, pior diferença 7,6e-11) | ✅                                            |
+| 4.2 | Motor: deltas numerados, snapshots, sinks em Valkey e ClickHouse fora do caminho crítico      | ✅                                            |
+| 4.3 | OpenTelemetry: histogramas por etapa e traces                                                 | ✅                                            |
+| 4.4 | p99 do evento à publicação < 2 ms                                                             | ⚠️ 5,82 ms local; comprovar na Fase 12 (12.5) |
+
+### Fase 5 – Ao vivo e suspensão 🔄
+
+| #    | Passo                                                                                                                   | Situação | Onde                                                 | Como foi verificado                                                       |
+| ---- | ----------------------------------------------------------------------------------------------------------------------- | -------- | ---------------------------------------------------- | ------------------------------------------------------------------------- |
+| 5.1  | ADR comparando Flink, Kafka Streams e processamento no motor                                                            | ✅       | `docs/adr/0010-ao-vivo-e-suspensao.md` (proposto)    | aprovação no checkpoint                                                   |
+| 5.2  | Máquina de estados pura (regras 5 e 6; travas de pênalti, VAR e trader)                                                 | ✅       | `crates/live-control/`                               | `cargo test -p live-control`: 7 passed (proptest 2.000 casos)             |
+| 5.3  | Contratos: `MarketStatus.origin`, `engine_checkpoint.proto`, tópico `engine.checkpoints`                                | ✅       | `proto/oddsim/v1/`, `scripts/create-topics.sh`       | `buf lint`, `buf breaking`, `test_kafka.py`: 11 passed                    |
+| 5.4  | Motor suspende **antes** de precificar, publica em `markets.control`, ignora os próprios comandos e reabre com snapshot | ✅       | `services/pricing-engine/src/{engine,book,kafka}.rs` | `cargo test -p pricing-engine`: 14 passed                                 |
+| 5.5  | Checkpoints a cada 1 s por partição e restauração ao iniciar                                                            | ✅       | `engine.rs`, `kafka.rs`                              | teste de restauração + teste de caos                                      |
+| 5.6  | Latência gol → SUSPENSO: histograma, span `suspend`, span `market.suspended` e painel no Grafana                        | 🔄       | `telemetry.rs`, `infra/otel/dashboards/`             | e2e: p99 1,146 ms (n=5); falta `make bench-latency` com 100 partidas      |
+| 5.7  | Integração: gol → suspende → repreça → reabre; caos (SIGKILL no motor no meio da partida)                               | ✅       | `tests/infra/test_live_control.py`                   | 4 passed (junto com `test_pricing_engine.py`)                             |
+| 5.8  | `make e2e`: partida completa com gol forçado, linha do tempo e conferência do resultado                                 | 🔄       | `scripts/e2e/match.py`                               | 1ª execução ok (do macOS); reexecutando dentro do compose (ocorrência 15) |
+| 5.9  | Documentação viva (`system.yaml`: live-control), READMEs da crate e do motor, métricas                                  | ⬜       | `docs/architecture/`                                 | `make docs-check`                                                         |
+| 5.10 | `make lint`, `make test`, `make test-infra`, PR, CI verde, `PROGRESSO.md`, republicar o artefato do simulador           | ⬜       |                                                      |                                                                           |
+| 5.11 | Checkpoint com a linha do tempo de um gol (trace) e o ADR                                                               | ⬜       |                                                      |                                                                           |
+
+### Fase 6 – API de distribuição ⬜
+
+| #   | Passo                                                                                                                                  | Situação |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| 6.1 | API em axum: REST (`/fixtures`, `/markets`, `/clients/{id}/config`) com OpenAPI gerada                                                 | ⬜       |
+| 6.2 | WebSocket: autenticação, snapshot inicial, deltas numerados, pedido de snapshot ao detectar buraco, heartbeat                          | ⬜       |
+| 6.3 | ➕ Repassar também o estado do mercado (`markets.control`) aos clientes; o snapshot inicial inclui o estado (SUSPENSO, FECHADO…)       | ⬜       |
+| 6.4 | OAuth2 client credentials (JWT local); margem e limites por cliente aplicados na saída                                                 | ⬜       |
+| 6.5 | Envoy na frente, com rate limit por cliente                                                                                            | ⬜       |
+| 6.6 | k6 `ws-1000` (zero erros, p99 evento → cliente < 10 ms)                                                                                | ⬜       |
+| 6.7 | ➕ Métrica por conexão no k6 e cenário `ws-ramp` local, para tendência (ADR 0005)                                                      | ⬜       |
+| 6.8 | ➕ Medir a latência de dentro da rede do compose ou com correção de relógio, nunca comparando o relógio do macOS com o da VM do Docker | ⬜       |
+
+### Fase 7 – Apostas, risco e liquidação ⬜
+
+| #   | Passo                                                                                                                        | Situação |
+| --- | ---------------------------------------------------------------------------------------------------------------------------- | -------- |
+| 7.1 | Endpoint de aposta (validação de odd, atraso ao vivo, recusa se suspenso), lendo o estado de `markets.control`               | ⬜       |
+| 7.2 | Exposição em tempo real, limites dinâmicos e fator de stake por CLV                                                          | ⬜       |
+| 7.3 | ➕ Classificação de apostadores profissionais por CLV com ML (ADR 0006)                                                      | ⬜       |
+| 7.4 | Ledger imutável no Postgres; liquidação ao fim do jogo com as regras de anulação; a liquidação publica `SETTLED` ou `VOIDED` | ⬜       |
+| 7.5 | k6 com 500 apostas/s sem erros                                                                                               | ⬜       |
+
+### Fase 8 – BetBuilder ⬜
+
+| #   | Passo                                                                                                             | Situação |
+| --- | ----------------------------------------------------------------------------------------------------------------- | -------- |
+| 8.1 | Monte Carlo em Rust (rayon) a partir do estado atual da partida (reaproveitar o `MatchBook` do motor)             | ⬜       |
+| 8.2 | Validação de combinações contraditórias; cache no Valkey pelo hash da combinação e do estado; combinações prontas | ⬜       |
+| 8.3 | Endpoint na API; p99 < 20 ms sem cache e < 2 ms com cache                                                         | ⬜       |
+
+### Fase 9 – Console de trading e widget ⬜
+
+| #   | Passo                                                                                                                                      | Situação |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| 9.1 | Console React + AG Grid por WebSocket: estado do mercado, ajuste manual, exposição, log de auditoria                                       | ⬜       |
+| 9.2 | ➕ Suspensão manual pelo console publica `MarketStatus` com `origin = "trading-console"`; o motor já trata como trava do trader (ADR 0010) | ⬜       |
+| 9.3 | Widget em Lit (Web Component) com tema configurável                                                                                        | ⬜       |
+| 9.4 | Playwright: gol forçado (reaproveitar `scripts/e2e/match.py`) → células suspensas → atualizadas; axe; 100 partidas sem travar              | ⬜       |
+
+### Fase 10 – CoPilot de IA ⬜
+
+| #    | Passo                                                                              | Situação |
+| ---- | ---------------------------------------------------------------------------------- | -------- |
+| 10.1 | Serviço de texto → combinação via API do Claude com tool calling para o BetBuilder | ⬜       |
+| 10.2 | Chave só no `.env`; limite de custo diário; avaliação com 30 frases (acerto ≥ 90%) | ⬜       |
+
+### Fase 11 – Observabilidade e testes de carga completos ⬜
+
+| #    | Passo                                                                                            | Situação |
+| ---- | ------------------------------------------------------------------------------------------------ | -------- |
+| 11.1 | Dashboards versionados: latência por etapa, throughput, lag, CPU, memória, erros                 | ⬜       |
+| 11.2 | k6: normal, pico (10× apostas) e resistência (1 h)                                               | ⬜       |
+| 11.3 | `make report` → `docs/relatorio-desempenho.md` e `metrics.json`, alimentando a documentação viva | ⬜       |
+| 11.4 | ➕ SLOs, curva de capacidade e distribuição da latência por usuário (ADR 0005)                   | ⬜       |
+
+### Fase 12 – Deploy na nuvem ⬜
+
+| #    | Passo                                                                                                             | Situação |
+| ---- | ----------------------------------------------------------------------------------------------------------------- | -------- |
+| 12.1 | Demonstração 24/7 na Oracle Always Free (ARM, no máximo 2 OCPUs e 12 GB), k3s, stack reduzida, Grafana Cloud Free | ⬜       |
+| 12.2 | Terraform de VM de benchmark por hora (provedor escolhido em ADR), roda carga e relatório e **destrói a VM**      | ⬜       |
+| 12.3 | Console e site no Netlify; secrets só no GitHub Actions                                                           | ⬜       |
+| 12.4 | ➕ Capacidade real e teste de 3 regiões (ADR 0005), **com custo aprovado antes**                                  | ⬜       |
+| 12.5 | ➕ Comprovar na VM Linux o p99 < 2 ms do evento à publicação (desvio da Fase 4) e o p99 < 5 ms do gol à suspensão | ⬜       |
+
+### Fase 13 – Gateways de borda por região ⬜ (condicional)
+
+| #    | Passo                                                                                                     | Situação |
+| ---- | --------------------------------------------------------------------------------------------------------- | -------- |
+| 13.1 | Só se o teste multirregião (12.4) mostrar necessidade: gateways WebSocket regionais sem estado de negócio | ⬜       |
+
+### Em todas as fases
+
+- ➕ Atualizar a documentação viva (`docs/architecture/*.yaml` → `make docs`) e republicar o artefato do simulador (ADR 0007).
+- Atualizar `docs/PROGRESSO.md` ao aprovar a fase e este arquivo a cada passo.
+
+## Registro de ocorrências que mudaram o plano
+
+Cada linha é um problema ou pedido que alterou passos. A coluna "Mudança" diz o que passou a valer, e "Fases" diz onde o roteiro acima foi ajustado.
+
+| #   | Data       | Fase | Ocorrência                                                                                          | Mudança                                                                                               | Fases         | Referência         |
+| --- | ---------- | ---- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------- | ------------------ |
+| 1   | 2026-12-09 | 0    | O Make do macOS (3.81) não acha o `cargo` do rustup                                                 | O `cargo` é chamado pelo caminho do rustup; fora do Make, use `./scripts/cargo.sh`                    | todas         | `Makefile`         |
+| 2   | 2026-12-10 | 0    | Pedido do usuário: código 100% em inglês, boas práticas, parâmetros e arquitetura                   | Convenções obrigatórias                                                                               | todas         | ADR 0002           |
+| 3   | 2026-12-10 | 1    | O MinIO parou de publicar imagens da edição comunitária                                             | RustFS (API S3) no lugar do MinIO; serviço `object-storage`                                           | 1, 3, 12      | ADR 0003           |
+| 4   | 2026-12-10 | 1    | O MLflow estourava a memória                                                                        | Imagem própria com execução de jobs desligada e limite de 512 MB                                      | 3             | ADR 0003           |
+| 5   | 2026-12-10 | 1    | `make up` falhava na CI por ordem de subida                                                         | Núcleo primeiro, depois tópicos, bancos, buckets e migrações; perfis opcionais por último             | todas         | `Makefile`         |
+| 6   | 2026-12-10 | 2    | O produtor idempotente levava ~500 ms para o primeiro envio, e o Nagle causava picos                | Aquecimento com o tópico `simulator.heartbeat`; Nagle desativado em todo produtor do caminho crítico  | 2, 4, 5, 6    | ADR 0004           |
+| 7   | 2026-12-10 | 3    | Pedido do usuário: machine learning                                                                 | Desafiante LightGBM na Fase 3; ML no risco da Fase 7                                                  | 3, 7          | ADR 0006           |
+| 8   | 2026-12-10 | 3    | Pedido do usuário: README vivo com simulações                                                       | Manifesto da arquitetura, SVG animado e simulador interativo, atualizados a cada fase                 | todas         | ADR 0007           |
+| 9   | 2026-12-10 | 3    | Pedido do usuário: aguentar milhares de acessos de várias regiões                                   | SLOs, latência por usuário, `ws-ramp`, teste de 3 regiões e Fase 13 condicional                       | 6, 11, 12, 13 | ADR 0005           |
+| 10  | 2026-12-11 | 4    | A paridade achou a correção de placar baixo (rho) aplicada fora do pré-jogo                         | Correção no Python e no Rust; a paridade roda na CI                                                   | 3, 4          | commit `ea2d3b2`   |
+| 11  | 2026-12-11 | 4    | p99 local de 5,82 ms contra a meta de 2 ms (dois saltos pelo broker na VM do Docker)                | Fase 4 aceita com desvio; a prova vai para a VM Linux (12.5); desempenho em primeiro lugar            | 4, 12         | ADR 0009           |
+| 12  | 2026-12-11 | 4    | A CI estourava o tempo construindo a imagem do motor dentro do teste                                | A CI constrói antes (`make engine-up`); o fixture tem tempo maior                                     | todas         | commit `d89a741`   |
+| 13  | 2026-12-11 | 4    | O repositório ficou público, e havia um e-mail de outra conta nos commits                           | Histórico reescrito com o e-mail noreply do GitHub; todo commit usa o noreply                         | todas         | git config local   |
+| 14  | 2026-12-11 | 5    | O comando ABERTO era carimbado antes do snapshot repreçado                                          | Reabertura carimbada depois do snapshot; teste `the_reopening_is_stamped_after_the_repriced_snapshot` | 5             | `engine.rs`        |
+| 15  | 2026-12-11 | 5    | O e2e publicado do macOS deu spans negativos no trace: o relógio do macOS difere do da VM do Docker | Medições de latência rodam dentro da rede do compose (ou com correção de relógio)                     | 5, 6, 9, 11   | `Makefile` (`e2e`) |
+| 16  | 2026-12-11 | 5    | Pedido do usuário: documento de retomada para outras sessões, agentes ou trabalho manual            | Este roteiro, o `AGENTS.md` e a seção "Retomada" do `CLAUDE.md`                                       | todas         | este arquivo       |
+
+## Decisões da fase atual ainda não aprovadas
+
+- A máquina de estados roda dentro do motor, numa crate pura; Flink e Kafka Streams foram descartados por memória e latência (ADR 0010).
+- A suspensão vai para o produtor antes de qualquer cálculo de preço; a reabertura só sai depois do snapshot repreçado.
+- Comandos com `origin = "pricing-engine"` são do próprio motor e são ignorados ao voltarem pelo tópico.
+- O checkpoint guarda o offset seguinte de `match.events`; na volta, o motor relê dali, e a primeira publicação de cada partida é um snapshot.
+
+## Armadilhas conhecidas do ambiente
+
+- Docker Desktop com 8 GB: suba só os perfis necessários. A latência local passa de 2 ms por causa do broker (ocorrência 11); não "otimize" o motor por isso.
+- O README tem trechos gerados entre marcadores: edite `docs/architecture/*.yaml` e rode `make docs`, nunca o README direto.
+- Mudou um `.proto`? Rode `make proto`, `make proto-lint` e `make proto-breaking`.
+- Para medir latência, publique de dentro do compose (ocorrência 15).
+- Commits usam o e-mail noreply do GitHub, já configurado no git local. Não troque (ocorrência 13).
+
+## Regras para manter este arquivo
+
+1. **A cada passo concluído**, atualize a linha do passo (situação, onde, comando que provou), no mesmo commit do código.
+2. **Antes de encerrar uma sessão** ou perto do limite de uso, mesmo no meio de um passo, atualize "Onde estamos" com o que está pela metade e o próximo passo exato. Faça commit na branch da fase (`wip: ...` se os testes ainda não passam) e dê push.
+3. **Toda ocorrência que mude o plano** (bug que muda o desenho, ferramenta que deixou de existir, meta que não fecha, pedido novo do usuário):
+   - acrescente uma linha no registro de ocorrências;
+   - ajuste os passos de **todas as fases afetadas**, inclusive as futuras, marcando os novos com ➕;
+   - se mudar a arquitetura ou desviar do `HANDOFF.md`, abra um ADR; quando o usuário aprovar, registre no § 10 do `HANDOFF.md`.
+4. **Nunca marque ✅ sem ter rodado o comando** e visto a saída. Se não deu para testar, escreva isso.
+5. **Ao aprovar uma fase**, marque-a como aprovada, registre o resultado em `docs/PROGRESSO.md` e detalhe os passos da fase seguinte.

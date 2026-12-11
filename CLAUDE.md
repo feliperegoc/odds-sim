@@ -2,6 +2,13 @@
 
 Simulador de uma plataforma B2B de odds esportivas, com dados falsos. O plano completo está em `HANDOFF.md`, que é a fonte da verdade sobre fases, arquitetura e regras de negócio.
 
+## Retomada (nova sessão, outro agente ou trabalho manual)
+- **Antes de qualquer código, leia `docs/ESTADO-ATUAL.md`**: o roteiro em vigor de todas as fases, o passo em que paramos, o que já foi verificado, o próximo passo exato e o registro de ocorrências que mudaram o plano.
+- Toda ocorrência que mude o plano (bug que muda o desenho, ferramenta que sumiu, meta que não fecha, pedido novo) entra no registro de ocorrências e ajusta os passos de todas as fases afetadas, inclusive as futuras.
+- Atualize `docs/ESTADO-ATUAL.md` ao concluir cada passo (no mesmo commit) e antes de encerrar a sessão ou perto do limite de uso, mesmo no meio de um passo.
+- Nada fica só na cópia local: faça commit na branch da fase (`wip: ...` se os testes ainda não passam) e dê push.
+- Não decida de novo o que já está decidido: consulte os ADRs em `docs/adr/` e a seção "Decisões tomadas nesta fase" do estado atual.
+
 ## Como trabalhar
 - Trabalhe **uma fase por vez**. Ao terminar, envie o checkpoint no formato do `HANDOFF.md` e **pare até o usuário responder "aprovado"**.
 - **Nada está pronto sem teste passando.** Mostre a saída real dos comandos. Nunca invente números de teste, cobertura ou latência.
