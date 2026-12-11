@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc f4aa346907b47b2d8538cc7c7fb8c0d828dfff015d1a1edb65347cc5775f43ba # shrinks to signals = [VarStarted]
