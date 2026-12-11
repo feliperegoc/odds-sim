@@ -8,13 +8,13 @@
 
 ## Onde estamos
 
-|                         |                                                                                                                                                                                                                                                                                                                     |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Atualizado em**       | 2026-12-11                                                                                                                                                                                                                                                                                                          |
-| **Fase atual**          | 6 – API de distribuição (começando)                                                                                                                                                                                                                                                                                 |
-| **Branch**              | `fase-06-api` (base `main` em `882f989`, merge do PR #6)                                                                                                                                                                                                                                                            |
-| **Última aprovação**    | Fase 5, com desvio (p99 < 5 ms do gol à suspensão sob carga a comprovar na Fase 12)                                                                                                                                                                                                                                 |
-| **Próximo passo exato** | Passo 6.1: ADR 0011 da API de distribuição (axum; WebSocket em JSON por padrão e Protobuf pelo subprotocolo, decisão do usuário; autenticação; Envoy) e esqueleto de `services/distribution-api` com teste antes do código. A republicação do simulador **não** é desta sessão (ver "Pendências para outra sessão") |
+|                         |                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Atualizado em**       | 2026-12-11                                                                                                                                                                                                                                                                                                                                |
+| **Fase atual**          | 6 – API de distribuição (começando)                                                                                                                                                                                                                                                                                                       |
+| **Branch**              | `fase-06-api` (base `main` em `882f989`, merge do PR #6)                                                                                                                                                                                                                                                                                  |
+| **Última aprovação**    | Fase 5, com desvio (p99 < 5 ms do gol à suspensão sob carga a comprovar na Fase 12)                                                                                                                                                                                                                                                       |
+| **Próximo passo exato** | ADR 0011 escrito (proposto). Próximo: contrato `proto/oddsim/v1/distribution.proto` (`buf lint`/`buf breaking`), depois o motor gravar no Valkey a probabilidade justa e o estado (teste antes), depois o esqueleto de `services/distribution-api` com o livro em memória (teste antes). Republicação do simulador **não** é desta sessão |
 
 ## Ordem de leitura para quem chega agora
 
@@ -90,7 +90,7 @@ Legenda: ✅ feito e verificado · 🔄 em andamento · ⬜ não começou · ⚠
 
 | #   | Passo                                                                                                                                  | Situação |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| 6.1 | API em axum: REST (`/fixtures`, `/markets`, `/clients/{id}/config`) com OpenAPI gerada                                                 | ⬜       |
+| 6.1 | API em axum: REST (`/fixtures`, `/markets`, `/clients/{id}/config`) com OpenAPI gerada; ADR 0011 (proposto)                            | 🔄       |
 | 6.2 | WebSocket: autenticação, snapshot inicial, deltas numerados, pedido de snapshot ao detectar buraco, heartbeat                          | ⬜       |
 | 6.3 | ➕ Repassar também o estado do mercado (`markets.control`) aos clientes; o snapshot inicial inclui o estado (SUSPENSO, FECHADO…)       | ⬜       |
 | 6.4 | OAuth2 client credentials (JWT local); margem e limites por cliente aplicados na saída                                                 | ⬜       |
@@ -195,7 +195,8 @@ Cada linha é um problema ou pedido que alterou passos. A coluna "Mudança" diz 
 
 ## Decisões da fase atual ainda não aprovadas
 
-- WebSocket em JSON por padrão e em Protobuf binário para quem pedir pelo subprotocolo; o k6 mede os dois (decisão do usuário em 2026-12-11, a registrar no ADR 0011).
+- WebSocket em JSON por padrão e em Protobuf binário para quem pedir pelo subprotocolo; o k6 mede os dois (decisão do usuário em 2026-12-11, ADR 0011).
+- Demais decisões da API propostas no ADR 0011: livro em memória por instância, sequência por partida numerada pela API, fan-out por perfil de cliente, JWT EdDSA, rate limit local no Envoy.
 
 As decisões da Fase 5 foram aprovadas e estão no ADR 0010.
 
