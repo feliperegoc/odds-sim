@@ -8,13 +8,13 @@
 
 ## Onde estamos
 
-|                         |                                                                                                                                               |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Atualizado em**       | 2026-12-11                                                                                                                                    |
-| **Fase atual**          | 5 – Ao vivo e suspensão (em andamento)                                                                                                        |
-| **Branch**              | `fase-05-ao-vivo` (base `main` em `73a75d4`)                                                                                                  |
-| **Última aprovação**    | Fase 4, com desvio (p99 < 2 ms a comprovar na Fase 12)                                                                                        |
-| **Próximo passo exato** | Conferir o `make e2e` rodando dentro do compose e o trace com `market.suspended` no Tempo; depois os passos 5.9 a 5.11 (docs, PR, checkpoint) |
+|                         |                                                                                                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Atualizado em**       | 2026-12-11                                                                                                                                                                |
+| **Fase atual**          | 5 – Ao vivo e suspensão (em andamento)                                                                                                                                    |
+| **Branch**              | `fase-05-ao-vivo` (base `main` em `73a75d4`)                                                                                                                              |
+| **Última aprovação**    | Fase 4, com desvio (p99 < 2 ms a comprovar na Fase 12)                                                                                                                    |
+| **Próximo passo exato** | `make bench-latency` (100 partidas) para o p99 de `event_to_suspend_ms` sob carga; depois 5.9 (docs vivas e READMEs), 5.10 (testes completos, PR, CI) e 5.11 (checkpoint) |
 
 ## Ordem de leitura para quem chega agora
 
@@ -72,19 +72,19 @@ Legenda: ✅ feito e verificado · 🔄 em andamento · ⬜ não começou · ⚠
 
 ### Fase 5 – Ao vivo e suspensão 🔄
 
-| #    | Passo                                                                                                                   | Situação | Onde                                                 | Como foi verificado                                                       |
-| ---- | ----------------------------------------------------------------------------------------------------------------------- | -------- | ---------------------------------------------------- | ------------------------------------------------------------------------- |
-| 5.1  | ADR comparando Flink, Kafka Streams e processamento no motor                                                            | ✅       | `docs/adr/0010-ao-vivo-e-suspensao.md` (proposto)    | aprovação no checkpoint                                                   |
-| 5.2  | Máquina de estados pura (regras 5 e 6; travas de pênalti, VAR e trader)                                                 | ✅       | `crates/live-control/`                               | `cargo test -p live-control`: 7 passed (proptest 2.000 casos)             |
-| 5.3  | Contratos: `MarketStatus.origin`, `engine_checkpoint.proto`, tópico `engine.checkpoints`                                | ✅       | `proto/oddsim/v1/`, `scripts/create-topics.sh`       | `buf lint`, `buf breaking`, `test_kafka.py`: 11 passed                    |
-| 5.4  | Motor suspende **antes** de precificar, publica em `markets.control`, ignora os próprios comandos e reabre com snapshot | ✅       | `services/pricing-engine/src/{engine,book,kafka}.rs` | `cargo test -p pricing-engine`: 14 passed                                 |
-| 5.5  | Checkpoints a cada 1 s por partição e restauração ao iniciar                                                            | ✅       | `engine.rs`, `kafka.rs`                              | teste de restauração + teste de caos                                      |
-| 5.6  | Latência gol → SUSPENSO: histograma, span `suspend`, span `market.suspended` e painel no Grafana                        | 🔄       | `telemetry.rs`, `infra/otel/dashboards/`             | e2e: p99 1,146 ms (n=5); falta `make bench-latency` com 100 partidas      |
-| 5.7  | Integração: gol → suspende → repreça → reabre; caos (SIGKILL no motor no meio da partida)                               | ✅       | `tests/infra/test_live_control.py`                   | 4 passed (junto com `test_pricing_engine.py`)                             |
-| 5.8  | `make e2e`: partida completa com gol forçado, linha do tempo e conferência do resultado                                 | 🔄       | `scripts/e2e/match.py`                               | 1ª execução ok (do macOS); reexecutando dentro do compose (ocorrência 15) |
-| 5.9  | Documentação viva (`system.yaml`: live-control), READMEs da crate e do motor, métricas                                  | ⬜       | `docs/architecture/`                                 | `make docs-check`                                                         |
-| 5.10 | `make lint`, `make test`, `make test-infra`, PR, CI verde, `PROGRESSO.md`, republicar o artefato do simulador           | ⬜       |                                                      |                                                                           |
-| 5.11 | Checkpoint com a linha do tempo de um gol (trace) e o ADR                                                               | ⬜       |                                                      |                                                                           |
+| #    | Passo                                                                                                                   | Situação | Onde                                                      | Como foi verificado                                                                                                    |
+| ---- | ----------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 5.1  | ADR comparando Flink, Kafka Streams e processamento no motor                                                            | ✅       | `docs/adr/0010-ao-vivo-e-suspensao.md` (proposto)         | aprovação no checkpoint                                                                                                |
+| 5.2  | Máquina de estados pura (regras 5 e 6; travas de pênalti, VAR e trader)                                                 | ✅       | `crates/live-control/`                                    | `cargo test -p live-control`: 7 passed (proptest 2.000 casos)                                                          |
+| 5.3  | Contratos: `MarketStatus.origin`, `engine_checkpoint.proto`, tópico `engine.checkpoints`                                | ✅       | `proto/oddsim/v1/`, `scripts/create-topics.sh`            | `buf lint`, `buf breaking`, `test_kafka.py`: 11 passed                                                                 |
+| 5.4  | Motor suspende **antes** de precificar, publica em `markets.control`, ignora os próprios comandos e reabre com snapshot | ✅       | `services/pricing-engine/src/{engine,book,kafka}.rs`      | `cargo test -p pricing-engine`: 14 passed                                                                              |
+| 5.5  | Checkpoints a cada 1 s por partição e restauração ao iniciar                                                            | ✅       | `engine.rs`, `kafka.rs`                                   | teste de restauração + teste de caos                                                                                   |
+| 5.6  | Latência gol → SUSPENSO: histograma, span `suspend`, span `market.suspended` e painel no Grafana                        | 🔄       | `telemetry.rs`, `infra/otel/dashboards/`                  | `make e2e` no compose: p99 2,173 ms (n=5), meta 5 ms; trace no Tempo sem spans negativos; falta medir com 100 partidas |
+| 5.7  | Integração: gol → suspende → repreça → reabre; caos (SIGKILL no motor no meio da partida)                               | ✅       | `tests/infra/test_live_control.py`                        | 4 passed (junto com `test_pricing_engine.py`)                                                                          |
+| 5.8  | `make e2e`: partida completa com gol forçado, linha do tempo e conferência do resultado                                 | ✅       | `scripts/e2e/match.py` (roda na imagem do feed-simulator) | `make e2e`: "e2e ok", 5 gols → 5 SUSPENSO/ABERTO, fim FECHADO; gol forçado SUSPENSO em 1,413 ms                        |
+| 5.9  | Documentação viva (`system.yaml`: live-control), READMEs da crate e do motor, métricas                                  | ⬜       | `docs/architecture/`                                      | `make docs-check`                                                                                                      |
+| 5.10 | `make lint`, `make test`, `make test-infra`, PR, CI verde, `PROGRESSO.md`, republicar o artefato do simulador           | ⬜       |                                                           |                                                                                                                        |
+| 5.11 | Checkpoint com a linha do tempo de um gol (trace) e o ADR                                                               | ⬜       |                                                           |                                                                                                                        |
 
 ### Fase 6 – API de distribuição ⬜
 
