@@ -125,6 +125,8 @@ jobs:
           echo "make up took $(( $(date +%s) - start ))s"
       - name: Train a model for the pricing engine
         run: make history SEASONS=10 && make train
+      - name: Build and start the pricing engine
+        run: make engine-up
       - run: make test-infra
       - name: Service status and memory
         if: always()

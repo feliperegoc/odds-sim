@@ -35,7 +35,9 @@ def _get(path: str) -> dict:  # type: ignore[type-arg]
 
 @pytest.fixture(scope="module", autouse=True)
 def engine(compose: list[str]) -> None:
-    run_compose(compose, "--profile", "engine", "up", "-d", "--wait", "pricing-engine")
+    # The image is normally built beforehand (`make engine-up`, as CI does); building the Rust
+    # engine from scratch here can take several minutes, hence the generous timeout.
+    run_compose(compose, "--profile", "engine", "up", "-d", "--wait", "pricing-engine", timeout=900)
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         try:
