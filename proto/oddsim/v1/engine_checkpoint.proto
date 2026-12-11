@@ -1,0 +1,67 @@
+syntax = "proto3";
+
+package oddsim.v1;
+
+import "google/protobuf/timestamp.proto";
+import "oddsim/v1/common.proto";
+
+// State of one live match, enough to resume pricing after a restart.
+message MatchSnapshot {
+  // Match identifier.
+  string match_id = 1;
+  // Home team.
+  string home_team_id = 2;
+  // Away team.
+  string away_team_id = 3;
+  // Elapsed match minutes.
+  double minute = 4;
+  // Home goals.
+  uint32 home_goals = 5;
+  // Away goals.
+  uint32 away_goals = 6;
+  // Home red cards.
+  uint32 home_reds = 7;
+  // Away red cards.
+  uint32 away_reds = 8;
+  // Kick-off has been taken.
+  bool started = 9;
+  // Last PriceUpdate sequence published.
+  uint64 price_sequence = 10;
+  // Last MarketStatus sequence published.
+  uint64 status_sequence = 11;
+  // Market state of the match.
+  MarketState state = 12;
+  // Unresolved penalties of the home side.
+  uint32 home_penalty_holds = 13;
+  // Unresolved penalties of the away side.
+  uint32 away_penalty_holds = 14;
+  // Open VAR reviews.
+  uint32 var_holds = 15;
+  // A trader suspended the match.
+  bool manual_hold = 16;
+  // Starting eleven of the home side.
+  repeated string home_lineup = 17;
+  // Starting eleven of the away side.
+  repeated string away_lineup = 18;
+  // Players on the pitch now.
+  repeated string on_pitch = 19;
+  // Home scorers, in order.
+  repeated string home_scorers = 20;
+  // Away scorers, in order.
+  repeated string away_scorers = 21;
+  // Players with a player-to-score market, home first.
+  repeated string prop_player_ids = 22;
+}
+
+// Checkpoint of one partition of `match.events`. Topic `engine.checkpoints` (compacted),
+// keyed by partition: the engine restores the matches and resumes at `next_offset`.
+message EngineCheckpoint {
+  // Partition of match.events.
+  int32 partition = 1;
+  // First offset not yet applied to the snapshots.
+  int64 next_offset = 2;
+  // Live matches whose events are on this partition.
+  repeated MatchSnapshot matches = 3;
+  // When the checkpoint was taken.
+  google.protobuf.Timestamp taken_at = 4;
+}

@@ -18,6 +18,7 @@ TOPICS=(
   bets.decisions:delete
   models.parameters:compact
   simulator.heartbeat:delete
+  engine.checkpoints:compact
 )
 
 existing="$($COMPOSE exec -T redpanda rpk topic list --format json | python3 -c \

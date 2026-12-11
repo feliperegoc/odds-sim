@@ -1,15 +1,18 @@
-//! The critical path: one thread consumes events, prices them and produces the delta.
+//! The critical path: one thread consumes events, suspends, prices and publishes.
 //!
-//! Partitions are assigned directly (no consumer-group rebalances): match events and market
-//! commands from the end, model parameters from the beginning of the compacted topic so the
-//! latest version is known before the first event.
+//! Partitions are assigned directly (no consumer-group rebalances). At start the engine reads
+//! the latest checkpoint of every partition from the compacted `engine.checkpoints` topic,
+//! restores those matches and resumes `match.events` right after them; partitions without a
+//! checkpoint start at the end. Market commands start at the end; model parameters at the
+//! beginning of their compacted topic.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::Context as _;
-use odds_proto::v1::{MarketStatus, MatchEvent, ModelParameters};
+use odds_proto::v1::{EngineCheckpoint, MarketState, MarketStatus, MatchEvent, ModelParameters};
 use prost::Message as _;
 use rdkafka::config::ClientConfig;
 use rdkafka::consumer::{BaseConsumer, Consumer};
@@ -18,9 +21,9 @@ use rdkafka::producer::{BaseRecord, DeliveryResult, Producer, ProducerContext, T
 use rdkafka::{ClientContext, Offset, TopicPartitionList};
 
 use crate::config::EngineConfig;
-use crate::engine::{Counters, Engine};
+use crate::engine::{Counters, Engine, Outcome};
 use crate::sinks::SinkHandle;
-use crate::telemetry::{Stages, Telemetry, now_ns};
+use crate::telemetry::{Delivery, Stages, Telemetry, now_ns};
 
 pub const CREATED_AT_HEADER: &str = "x-created-at-ns";
 
@@ -32,9 +35,13 @@ pub struct EngineStatus {
     pub events: u64,
     pub updates: u64,
     pub quotes: u64,
+    pub statuses: u64,
+    pub suspensions: u64,
     pub held_while_suspended: u64,
     pub without_rates: u64,
     pub pricing_errors: u64,
+    pub restored_matches: u64,
+    pub checkpoints: u64,
     pub decode_errors: u64,
 }
 
@@ -53,6 +60,8 @@ impl ProducerContext for DeliveryContext {
     }
 }
 
+type EngineProducer = ThreadedProducer<DeliveryContext>;
+
 fn created_at(message: &impl Message) -> Option<i64> {
     let headers = message.headers()?;
     headers
@@ -61,27 +70,123 @@ fn created_at(message: &impl Message) -> Option<i64> {
         .and_then(|h| std::str::from_utf8(h.value?).ok()?.parse().ok())
 }
 
-fn assign(consumer: &BaseConsumer, config: &EngineConfig) -> anyhow::Result<()> {
+fn partitions_of(consumer: &BaseConsumer, topic: &str) -> anyhow::Result<Vec<i32>> {
     let metadata = consumer
-        .fetch_metadata(None, Duration::from_secs(10))
+        .fetch_metadata(Some(topic), Duration::from_secs(10))
         .context("fetching metadata")?;
+    let found = metadata
+        .topics()
+        .iter()
+        .find(|t| t.name() == topic)
+        .filter(|t| !t.partitions().is_empty())
+        .with_context(|| format!("topic {topic} does not exist (run make up)"))?;
+    Ok(found.partitions().iter().map(|p| p.id()).collect())
+}
+
+/// Latest checkpoint per events partition, read to the end of the compacted topic.
+fn read_checkpoints(config: &EngineConfig) -> anyhow::Result<HashMap<i32, EngineCheckpoint>> {
+    let consumer: BaseConsumer = ClientConfig::new()
+        .set("bootstrap.servers", &config.brokers)
+        .set("group.id", "pricing-engine-restore")
+        .set("enable.auto.commit", "false")
+        .create()
+        .context("creating checkpoint reader")?;
     let mut list = TopicPartitionList::new();
-    for (topic, offset) in [
-        (&config.events_topic, Offset::End),
-        (&config.control_topic, Offset::End),
-        (&config.params_topic, Offset::Beginning),
-    ] {
-        let found = metadata
-            .topics()
-            .iter()
-            .find(|t| t.name() == topic.as_str())
-            .with_context(|| format!("topic {topic} does not exist (run make up)"))?;
-        for partition in found.partitions() {
-            list.add_partition_offset(topic, partition.id(), offset)?;
+    let mut remaining = HashMap::new();
+    for partition in partitions_of(&consumer, &config.checkpoint_topic)? {
+        let (low, high) = consumer.fetch_watermarks(
+            &config.checkpoint_topic,
+            partition,
+            Duration::from_secs(10),
+        )?;
+        if high > low {
+            list.add_partition_offset(&config.checkpoint_topic, partition, Offset::Beginning)?;
+            remaining.insert(partition, high);
         }
     }
+    let mut latest = HashMap::new();
+    if remaining.is_empty() {
+        return Ok(latest);
+    }
     consumer.assign(&list)?;
-    Ok(())
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while !remaining.is_empty() && std::time::Instant::now() < deadline {
+        let Some(Ok(message)) = consumer.poll(Duration::from_millis(200)) else {
+            continue;
+        };
+        if let Ok(checkpoint) = EngineCheckpoint::decode(message.payload().unwrap_or_default()) {
+            latest.insert(checkpoint.partition, checkpoint);
+        }
+        if remaining
+            .get(&message.partition())
+            .is_some_and(|high| message.offset() + 1 >= *high)
+        {
+            remaining.remove(&message.partition());
+        }
+    }
+    anyhow::ensure!(
+        remaining.is_empty(),
+        "timed out reading {}",
+        config.checkpoint_topic
+    );
+    Ok(latest)
+}
+
+fn assign(
+    consumer: &BaseConsumer,
+    config: &EngineConfig,
+    resume: &HashMap<i32, i64>,
+) -> anyhow::Result<Vec<i32>> {
+    let mut list = TopicPartitionList::new();
+    let events = partitions_of(consumer, &config.events_topic)?;
+    for &partition in &events {
+        let offset = resume
+            .get(&partition)
+            .map_or(Offset::End, |o| Offset::Offset(*o));
+        list.add_partition_offset(&config.events_topic, partition, offset)?;
+    }
+    for partition in partitions_of(consumer, &config.control_topic)? {
+        list.add_partition_offset(&config.control_topic, partition, Offset::End)?;
+    }
+    for partition in partitions_of(consumer, &config.params_topic)? {
+        list.add_partition_offset(&config.params_topic, partition, Offset::Beginning)?;
+    }
+    consumer.assign(&list)?;
+    Ok(events)
+}
+
+fn send(producer: &EngineProducer, topic: &str, key: &str, bytes: &[u8], stages: Stages) {
+    let record = BaseRecord::with_opaque_to(topic, Box::new(stages))
+        .key(key)
+        .payload(bytes);
+    if let Err((error, _)) = producer.send(record) {
+        tracing::warn!(%error, topic, "produce failed");
+    }
+}
+
+/// Per-message context for the producer callbacks.
+#[derive(Clone, Copy)]
+struct Received {
+    created_ns: Option<i64>,
+    consumed_ns: i64,
+    decoded_ns: i64,
+    suspended_ns: Option<i64>,
+}
+
+impl Received {
+    fn stages(&self, kind: Delivery, priced_ns: i64, traced: bool) -> Stages {
+        Stages {
+            kind,
+            created_ns: self.created_ns,
+            consumed_ns: self.consumed_ns,
+            decoded_ns: self.decoded_ns,
+            priced_ns,
+            enqueued_ns: now_ns(),
+            suspended_ns: self.suspended_ns,
+            reopened_ns: None,
+            traced,
+        }
+    }
 }
 
 pub fn run(
@@ -91,6 +196,24 @@ pub fn run(
     status: &Arc<Mutex<EngineStatus>>,
     stop: &Arc<AtomicBool>,
 ) -> anyhow::Result<()> {
+    let mut engine = Engine::new(
+        config.pricing(),
+        config.min_odds_change,
+        config.match_minutes,
+        &config.model_name,
+    );
+    let checkpoints = read_checkpoints(config)?;
+    let mut next_offsets: HashMap<i32, i64> = HashMap::new();
+    for (partition, checkpoint) in &checkpoints {
+        engine.restore(checkpoint, now_ns());
+        next_offsets.insert(*partition, checkpoint.next_offset);
+    }
+    tracing::info!(
+        partitions = checkpoints.len(),
+        matches = engine.counters.restored_matches,
+        "restored from checkpoints"
+    );
+
     let consumer: BaseConsumer = ClientConfig::new()
         .set("bootstrap.servers", &config.brokers)
         .set("group.id", "pricing-engine")
@@ -103,8 +226,8 @@ pub fn run(
         )
         .create()
         .context("creating consumer")?;
-    assign(&consumer, config)?;
-    let producer: ThreadedProducer<DeliveryContext> = ClientConfig::new()
+    let event_partitions = assign(&consumer, config, &next_offsets)?;
+    let producer: EngineProducer = ClientConfig::new()
         .set("bootstrap.servers", &config.brokers)
         .set("linger.ms", "0")
         .set(
@@ -118,110 +241,226 @@ pub fn run(
         })
         .context("creating producer")?;
 
-    let pricing = config.pricing();
-    let mut engine = Engine::new(
-        pricing,
-        config.min_odds_change,
-        config.match_minutes,
-        &config.model_name,
-    );
     let mut decode_errors = 0u64;
     let mut published = 0u64;
+    let mut checkpoints_written = 0u64;
     let mut last_status = now_ns();
+    // One partition per slot, in turn, and only if it changed: the pause on this thread is
+    // a fraction of a full checkpoint and idle partitions cost nothing.
+    let slots = i64::try_from(event_partitions.len().max(1)).unwrap_or(1);
+    let checkpoint_slot =
+        i64::try_from(config.checkpoint_interval_ms).unwrap_or(1_000) * 1_000_000 / slots;
+    let idle_ttl = i64::try_from(config.idle_match_ttl_s).unwrap_or(10_800) * 1_000_000_000;
+    let mut last_checkpoint = now_ns();
+    let mut last_eviction = now_ns();
+    let mut rotation = 0usize;
 
     while !stop.load(Ordering::Relaxed) {
-        let Some(polled) = consumer.poll(Duration::from_millis(100)) else {
-            publish_status(status, &engine, decode_errors);
-            continue;
-        };
-        let message = match polled {
-            Ok(message) => message,
-            Err(error) => {
-                tracing::warn!(%error, "consume error");
-                continue;
-            }
-        };
-        let consumed_ns = now_ns();
-        let payload = message.payload().unwrap_or_default();
-        let topic = message.topic();
-        let outcome = if topic == config.events_topic {
-            match MatchEvent::decode(payload) {
-                Ok(event) => {
-                    let decoded_ns = now_ns();
-                    let created = created_at(&message);
-                    let out = engine.handle_event(&event, created, now_ns);
-                    Some((out, created, decoded_ns))
-                }
-                Err(_) => {
-                    decode_errors += 1;
-                    None
-                }
-            }
-        } else if topic == config.control_topic {
-            match MarketStatus::decode(payload) {
-                Ok(status_msg) => Some((engine.handle_status(&status_msg, now_ns), None, now_ns())),
-                Err(_) => {
-                    decode_errors += 1;
-                    None
-                }
-            }
-        } else {
-            match ModelParameters::decode(payload) {
-                Ok(params) => {
-                    if engine.handle_parameters(&params) {
-                        tracing::info!(version = %params.version, pairs = params.pairs.len(), "model parameters loaded");
+        if let Some(polled) = consumer.poll(Duration::from_millis(100)) {
+            match polled {
+                Ok(message) => {
+                    let received = Received {
+                        created_ns: created_at(&message),
+                        consumed_ns: now_ns(),
+                        decoded_ns: 0,
+                        suspended_ns: None,
+                    };
+                    let topic = message.topic().to_owned();
+                    let payload = message.payload().unwrap_or_default();
+                    let outcome = if topic == config.events_topic {
+                        next_offsets.insert(message.partition(), message.offset() + 1);
+                        match MatchEvent::decode(payload) {
+                            Ok(event) => {
+                                let mut received = Received {
+                                    decoded_ns: now_ns(),
+                                    ..received
+                                };
+                                let suspended_at = std::cell::Cell::new(None);
+                                let out = engine.handle_event(
+                                    &event,
+                                    received.created_ns,
+                                    message.partition(),
+                                    now_ns,
+                                    |s| {
+                                        send_status(&producer, config, &s, received, true);
+                                        suspended_at.set(Some(now_ns()));
+                                    },
+                                );
+                                received.suspended_ns = suspended_at.get();
+                                Some((out, received))
+                            }
+                            Err(_) => {
+                                decode_errors += 1;
+                                None
+                            }
+                        }
+                    } else if topic == config.control_topic {
+                        match MarketStatus::decode(payload) {
+                            Ok(command) => {
+                                let received = Received {
+                                    created_ns: None,
+                                    decoded_ns: now_ns(),
+                                    ..received
+                                };
+                                let out = engine.handle_status(&command, now_ns, |s| {
+                                    send_status(&producer, config, &s, received, false);
+                                });
+                                Some((out, received))
+                            }
+                            Err(_) => {
+                                decode_errors += 1;
+                                None
+                            }
+                        }
+                    } else {
+                        match ModelParameters::decode(payload) {
+                            Ok(params) => {
+                                if engine.handle_parameters(&params) {
+                                    tracing::info!(version = %params.version, pairs = params.pairs.len(), "model parameters loaded");
+                                }
+                            }
+                            Err(_) => decode_errors += 1,
+                        }
+                        None
+                    };
+                    if let Some((out, received)) = outcome {
+                        published += publish_outcome(
+                            &producer, config, telemetry, sinks, out, received, published,
+                        );
                     }
                 }
-                Err(_) => decode_errors += 1,
-            }
-            None
-        };
-
-        if let Some((out, created, decoded_ns)) = outcome {
-            if out.pricing_ns > 0 {
-                telemetry.record_pricing(out.pricing_ns);
-            }
-            if let Some(update) = out.update {
-                let priced_ns = now_ns();
-                published += 1;
-                // Sample published updates, not raw events: many events change no price.
-                let traced = config.trace_every > 0 && published.is_multiple_of(config.trace_every);
-                let bytes = update.encode_to_vec();
-                let stages = Box::new(Stages {
-                    created_ns: created,
-                    consumed_ns,
-                    decoded_ns,
-                    priced_ns,
-                    enqueued_ns: now_ns(),
-                    traced,
-                });
-                let record = BaseRecord::with_opaque_to(&config.prices_topic, stages)
-                    .key(update.match_id.as_str())
-                    .payload(&bytes);
-                if let Err((error, _)) = producer.send(record) {
-                    tracing::warn!(%error, "produce failed");
-                }
-                sinks.offer(Arc::new(update));
+                Err(error) => tracing::warn!(%error, "consume error"),
             }
         }
-        if now_ns() - last_status > 1_000_000_000 {
-            publish_status(status, &engine, decode_errors);
-            last_status = now_ns();
+        let now = now_ns();
+        if now - last_checkpoint >= checkpoint_slot && !event_partitions.is_empty() {
+            let partition = event_partitions[rotation % event_partitions.len()];
+            rotation = rotation.wrapping_add(1);
+            if let Some(next_offset) = next_offsets.get(&partition).copied()
+                && engine.take_dirty(partition)
+            {
+                let checkpoint = engine.checkpoint(partition, next_offset, now);
+                let bytes = checkpoint.encode_to_vec();
+                let stages = Received {
+                    created_ns: None,
+                    consumed_ns: now,
+                    decoded_ns: now,
+                    suspended_ns: None,
+                }
+                .stages(Delivery::Other, now, false);
+                send(
+                    &producer,
+                    &config.checkpoint_topic,
+                    &partition.to_string(),
+                    &bytes,
+                    stages,
+                );
+                checkpoints_written += 1;
+            }
+            last_checkpoint = now;
+        }
+        if now - last_eviction >= 60_000_000_000 {
+            let evicted = engine.evict_idle(now, idle_ttl);
+            if evicted > 0 {
+                tracing::info!(evicted, "dropped idle matches");
+            }
+            last_eviction = now;
+        }
+        if now - last_status > 1_000_000_000 {
+            publish_status(status, &engine, decode_errors, checkpoints_written);
+            last_status = now;
         }
     }
     producer.flush(Duration::from_secs(10)).ok();
-    publish_status(status, &engine, decode_errors);
+    publish_status(status, &engine, decode_errors, checkpoints_written);
     Ok(())
 }
 
-fn publish_status(status: &Arc<Mutex<EngineStatus>>, engine: &Engine, decode_errors: u64) {
+fn send_status(
+    producer: &EngineProducer,
+    config: &EngineConfig,
+    command: &MarketStatus,
+    received: Received,
+    from_event: bool,
+) {
+    let suspension = from_event && command.state == MarketState::Suspended as i32;
+    let kind = if suspension {
+        Delivery::Suspension
+    } else {
+        Delivery::Other
+    };
+    let stages = received.stages(kind, now_ns(), false);
+    send(
+        producer,
+        &config.control_topic,
+        &command.match_id,
+        &command.encode_to_vec(),
+        stages,
+    );
+}
+
+/// Publishes the price update and then the reopening commands. Returns 1 if an update went out.
+fn publish_outcome(
+    producer: &EngineProducer,
+    config: &EngineConfig,
+    telemetry: &Telemetry,
+    sinks: &SinkHandle,
+    out: Outcome,
+    received: Received,
+    published: u64,
+) -> u64 {
+    if out.pricing_ns > 0 {
+        telemetry.record_pricing(out.pricing_ns);
+    }
+    let mut sent = 0;
+    if let Some(update) = out.update {
+        let priced_ns = now_ns();
+        // Every suspension is traced; other updates are sampled.
+        let sampled = config.trace_every > 0 && (published + 1).is_multiple_of(config.trace_every);
+        let reopening = out
+            .statuses_after
+            .iter()
+            .find(|c| c.state == MarketState::Open as i32);
+        let mut stages = received.stages(
+            Delivery::Price,
+            priced_ns,
+            out.suspended || reopening.is_some() || sampled,
+        );
+        stages.reopened_ns = reopening
+            .and_then(|c| c.changed_at.as_ref())
+            .map(|t| t.seconds * 1_000_000_000 + i64::from(t.nanos));
+        send(
+            producer,
+            &config.prices_topic,
+            &update.match_id,
+            &update.encode_to_vec(),
+            stages,
+        );
+        sinks.offer(Arc::new(update));
+        sent = 1;
+    }
+    for command in &out.statuses_after {
+        send_status(producer, config, command, received, false);
+    }
+    sent
+}
+
+fn publish_status(
+    status: &Arc<Mutex<EngineStatus>>,
+    engine: &Engine,
+    decode_errors: u64,
+    checkpoints: u64,
+) {
     let Counters {
         events,
         updates,
         quotes,
+        statuses,
+        suspensions,
         held_while_suspended,
         without_rates,
         pricing_errors,
+        restored_matches,
     } = engine.counters;
     if let Ok(mut s) = status.lock() {
         *s = EngineStatus {
@@ -230,9 +469,13 @@ fn publish_status(status: &Arc<Mutex<EngineStatus>>, engine: &Engine, decode_err
             events,
             updates,
             quotes,
+            statuses,
+            suspensions,
             held_while_suspended,
             without_rates,
             pricing_errors,
+            restored_matches,
+            checkpoints,
             decode_errors,
         };
     }

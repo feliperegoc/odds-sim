@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+live-control = { path = "../../crates/live-control" }
 odds-proto = { path = "../../crates/odds-proto" }
 pricing-core = { path = "../../crates/pricing-core" }
 anyhow = "1"

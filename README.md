@@ -24,9 +24,9 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 | 1 | Contratos e infraestrutura local | ✅ aprovada |
 | 2 | Gerador de partidas falsas | ✅ aprovada |
 | 3 | Modelos quantitativos | ✅ aprovada |
-| 4 | Motor de preço em Rust | 🛠️ em andamento |
-| 5 | Ao vivo e suspensão | ⏳ planejada |
-| 6 | API de distribuição | ⏳ planejada |
+| 4 | Motor de preço em Rust | ✅ aprovada |
+| 5 | Ao vivo e suspensão | ✅ aprovada |
+| 6 | API de distribuição | 🛠️ em andamento |
 | 7 | Apostas, risco e liquidação | ⏳ planejada |
 | 8 | BetBuilder | ⏳ planejada |
 | 9 | Console de trading e widget | ⏳ planejada |
@@ -39,17 +39,17 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 
 | Componente | Tecnologia | O que faz | Fase | Situação |
 |---|---|---|---:|---|
-| [Redpanda](docker-compose.yml) | API Kafka · 5 tópicos | Barramento de eventos. Tópicos particionados por match_id garantem a ordem dentro de cada partida. | 1 | ✅ pronto |
+| [Redpanda](docker-compose.yml) | API Kafka · 8 tópicos | Barramento de eventos. Tópicos particionados por match_id garantem a ordem dentro de cada partida. | 1 | ✅ pronto |
 | [Gerador de partidas](services/feed-simulator) | Python 3.12 · asyncio | Faz o papel do feed oficial. Simula partidas minuto a minuto (Poisson calibrado) e publica cada lance como Protobuf. | 2 | ✅ pronto |
 | [Data lake](infra) | RustFS (S3) · Parquet | Guarda o histórico bruto de partidas e eventos para treinar os modelos. | 3 | ✅ pronto |
 | [Modelos](quant) | Dixon-Coles · LightGBM · MLflow · Dagster | Treinam fora do caminho crítico, comparam campeão e desafiante e publicam só os parâmetros para o motor. | 3 | ✅ pronto |
-| [ClickHouse](infra/clickhouse) | histórico de odds | Banco colunar com toda odd publicada e a odd de fechamento de cada seleção (base do CLV). | 4 | 🛠️ em construção |
-| [Grafana](infra/otel) | OpenTelemetry · otel-lgtm | Recebe traces e métricas de cada serviço e mostra a latência p50 e p99 de cada etapa. | 4 | 🛠️ em construção |
-| [Motor de preço](services/pricing-engine) | Rust · tokio · rdkafka | Recalcula probabilidades e odds a cada evento, aplica a margem e publica só o que mudou, com sequência por partida. Meta p99 < 2 ms. | 4 | 🛠️ em construção |
-| [Valkey](docker-compose.yml) | protocolo Redis | Preço atual em memória, para a API e o console lerem em microssegundos. | 4 | 🛠️ em construção |
-| [Ao vivo e suspensão](services/live-control) | decisão no ADR da Fase 5 | Detecta gol, pênalti, vermelho e VAR e suspende os mercados da partida até a nova precificação. | 5 | ⏳ planejado |
-| [API de distribuição](services/distribution-api) | Rust axum · Envoy | Entrega snapshot e deltas numerados por WebSocket, com margem, limites e catálogo de cada sportsbook. | 6 | ⏳ planejado |
-| [Sportsbooks](tests/load) | clientes k6 | Clientes falsos que recebem as odds e mandam apostas, em milhares de conexões simultâneas. | 6 | ⏳ planejado |
+| [ClickHouse](infra/clickhouse) | histórico de odds | Banco colunar com toda odd publicada e a odd de fechamento de cada seleção (base do CLV). | 4 | ✅ pronto |
+| [Grafana](infra/otel) | OpenTelemetry · otel-lgtm | Recebe traces e métricas de cada serviço e mostra a latência p50 e p99 de cada etapa. | 4 | ✅ pronto |
+| [Motor de preço](services/pricing-engine) | Rust · tokio · rdkafka | Recalcula probabilidades e odds a cada evento, aplica a margem e publica só o que mudou, com sequência por partida. Meta p99 < 2 ms. | 4 | ✅ pronto |
+| [Valkey](docker-compose.yml) | protocolo Redis | Preço atual em memória, para a API e o console lerem em microssegundos. | 4 | ✅ pronto |
+| [Ao vivo e suspensão](crates/live-control) | Rust · crate no motor | Máquina de estados dos mercados. Gol, pênalti, vermelho e VAR suspendem a partida antes de qualquer cálculo; pênalti, VAR e trader seguram a reabertura até acabarem. O estado é salvo a cada segundo e volta do Redpanda se o motor cair. | 5 | ✅ pronto |
+| [API de distribuição](services/distribution-api) | Rust axum · Envoy | Entrega snapshot e deltas numerados por WebSocket, com margem, limites e catálogo de cada sportsbook. | 6 | 🛠️ em construção |
+| [Sportsbooks](tests/load) | clientes k6 | Clientes falsos que recebem as odds e mandam apostas, em milhares de conexões simultâneas. | 6 | 🛠️ em construção |
 | [Risco e liquidação](services/risk-settlement) | exposição · CLV · ledger | Aceita ou recusa apostas, controla a exposição por seleção e liquida no fim do jogo. | 7 | ⏳ planejado |
 | [PostgreSQL](migrations/postgres) | clientes · apostas · ledger | Cadastro e ledger imutável de partidas dobradas, que sempre soma zero. | 7 | 🧱 infra pronta |
 | [BetBuilder](services/betbuilder) | Rust · rayon · Monte Carlo | Simula o resto da partida milhares de vezes para precificar combinadas do mesmo jogo, levando em conta a correlação. | 8 | ⏳ planejado |
@@ -62,17 +62,18 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 | De → para | Mensagem | Por onde | Tipo | Situação |
 |---|---|---|---|---|
 | Gerador de partidas → Redpanda | MatchEvent | tópico match.events | evento | ✅ pronto |
-| Redpanda → Motor de preço | MatchEvent | tópico match.events | evento | 🛠️ em construção |
-| Redpanda → Ao vivo e suspensão | MatchEvent | tópico match.events | evento | ⏳ planejado |
-| Ao vivo e suspensão → Motor de preço | MarketStatus | tópico markets.control | controle, dados e telemetria | ⏳ planejado |
+| Redpanda → Motor de preço | MatchEvent | tópico match.events | evento | ✅ pronto |
+| Motor de preço → Ao vivo e suspensão | evento de perigo | chamada no mesmo processo | evento | ✅ pronto |
+| Ao vivo e suspensão → Redpanda | MarketStatus | tópico markets.control | controle, dados e telemetria | ✅ pronto |
+| Motor de preço → Redpanda | EngineCheckpoint | tópico engine.checkpoints (compactado) | controle, dados e telemetria | ✅ pronto |
 | Redpanda → Data lake | histórico | Parquet no S3 | controle, dados e telemetria | ✅ pronto |
 | Data lake → Modelos | treino | Dagster | controle, dados e telemetria | ✅ pronto |
-| Modelos → Motor de preço | parâmetros | JSON versionado · Valkey + tópico | controle, dados e telemetria | 🛠️ em construção |
-| Motor de preço → Valkey | preço atual | Redis | odd | 🛠️ em construção |
-| Motor de preço → API de distribuição | PriceUpdate (deltas) | tópico prices.updates | odd | ⏳ planejado |
-| Motor de preço → ClickHouse | histórico em lote | inserção assíncrona | odd | 🛠️ em construção |
-| API de distribuição → Sportsbooks | snapshot + deltas | WebSocket | odd | ⏳ planejado |
-| Sportsbooks → API de distribuição | aposta | REST | aposta | ⏳ planejado |
+| Modelos → Motor de preço | parâmetros | JSON versionado · Valkey + tópico | controle, dados e telemetria | ✅ pronto |
+| Motor de preço → Valkey | preço atual | Redis | odd | ✅ pronto |
+| Motor de preço → API de distribuição | PriceUpdate (deltas) | tópico prices.updates | odd | 🛠️ em construção |
+| Motor de preço → ClickHouse | histórico em lote | inserção assíncrona | odd | ✅ pronto |
+| API de distribuição → Sportsbooks | snapshot + deltas | WebSocket | odd | 🛠️ em construção |
+| Sportsbooks → API de distribuição | aposta | REST | aposta | 🛠️ em construção |
 | API de distribuição → Risco e liquidação | Bet | tópico bets.placed | aposta | ⏳ planejado |
 | Risco e liquidação → API de distribuição | BetDecision | tópico bets.decisions | controle, dados e telemetria | ⏳ planejado |
 | Risco e liquidação → PostgreSQL | ledger | SQL | controle, dados e telemetria | ⏳ planejado |
@@ -80,31 +81,31 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 | CoPilot de IA → BetBuilder | combinação | tool calling | aposta | ⏳ planejado |
 | Console de trading → API de distribuição | suspender · ajustar | WebSocket | controle, dados e telemetria | ⏳ planejado |
 | Widget → API de distribuição | estatísticas | WebSocket | odd | ⏳ planejado |
-| Motor de preço → Grafana | traces e métricas | OTLP | controle, dados e telemetria | 🛠️ em construção |
-| API de distribuição → Grafana | traces e métricas | OTLP | controle, dados e telemetria | ⏳ planejado |
+| Motor de preço → Grafana | traces e métricas | OTLP | controle, dados e telemetria | ✅ pronto |
+| API de distribuição → Grafana | traces e métricas | OTLP | controle, dados e telemetria | 🛠️ em construção |
 
 ### Cenários passo a passo
 
 **Um lance comum vira odd nova**
 
 1. **Gerador de partidas → Redpanda:** O gerador publica o lance com o header x-created-at-ns.
-2. **Redpanda → Motor de preço:** O motor consome o evento da partida, na ordem. _(em construção, Fase 4)_
-3. **Motor de preço → Valkey:** O preço atual vai para a memória. _(em construção, Fase 4)_
-4. **Motor de preço → API de distribuição:** Só as odds que mudaram saem, com sequência crescente. _(planejado, Fase 6)_
-5. **API de distribuição → Sportsbooks:** Cada sportsbook recebe o delta com a sua margem. _(planejado, Fase 6)_
+2. **Redpanda → Motor de preço:** O motor consome o evento da partida, na ordem.
+3. **Motor de preço → Valkey:** O preço atual vai para a memória.
+4. **Motor de preço → API de distribuição:** Só as odds que mudaram saem, com sequência crescente. _(em construção, Fase 6)_
+5. **API de distribuição → Sportsbooks:** Cada sportsbook recebe o delta com a sua margem. _(em construção, Fase 6)_
 
 **Gol → suspensão → nova precificação → reabertura**
 
 1. **Gerador de partidas → Redpanda:** O gerador publica o GOAL.
-2. **Redpanda → Ao vivo e suspensão:** O controle ao vivo vê um evento de perigo. _(planejado, Fase 5)_
-3. **Ao vivo e suspensão → Motor de preço:** Todos os mercados da partida são suspensos. _(planejado, Fase 5)_
-4. **Redpanda → Motor de preço:** O motor reprecifica com o novo placar. _(em construção, Fase 4)_
-5. **Motor de preço → API de distribuição:** As odds novas saem e os mercados reabrem. _(planejado, Fase 6)_
-6. **API de distribuição → Sportsbooks:** Os sportsbooks recebem o snapshot reaberto. _(planejado, Fase 6)_
+2. **Redpanda → Motor de preço:** O motor consome o gol e o entrega à máquina de estados.
+3. **Motor de preço → Ao vivo e suspensão:** Evento de perigo: a partida vai para SUSPENSO.
+4. **Ao vivo e suspensão → Redpanda:** SUSPENSO sai em markets.control antes de qualquer cálculo (~0,1 ms dentro do motor).
+5. **Motor de preço → API de distribuição:** O motor reprecifica e publica um snapshot; só depois sai ABERTO. _(em construção, Fase 6)_
+6. **API de distribuição → Sportsbooks:** Os sportsbooks recebem o snapshot reaberto. _(em construção, Fase 6)_
 
 **Uma aposta ao vivo**
 
-1. **Sportsbooks → API de distribuição:** O sportsbook manda a aposta com a odd que viu. _(planejado, Fase 6)_
+1. **Sportsbooks → API de distribuição:** O sportsbook manda a aposta com a odd que viu. _(em construção, Fase 6)_
 2. **API de distribuição → Risco e liquidação:** Depois do atraso ao vivo, o risco confere mercado, odd e limite. _(planejado, Fase 7)_
 3. **Risco e liquidação → PostgreSQL:** Aceita, a aposta entra no ledger. _(planejado, Fase 7)_
 4. **Risco e liquidação → API de distribuição:** A decisão volta ao sportsbook. _(planejado, Fase 7)_
@@ -113,7 +114,7 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 
 1. **Redpanda → Data lake:** O histórico de partidas vira Parquet no data lake.
 2. **Data lake → Modelos:** Dixon-Coles e LightGBM treinam e são comparados no MLflow.
-3. **Modelos → Motor de preço:** O campeão publica os parâmetros versionados. _(em construção, Fase 4)_
+3. **Modelos → Motor de preço:** O campeão publica os parâmetros versionados.
 
 ### Números medidos
 
@@ -135,6 +136,9 @@ Só entram valores medidos, cada um com a data e o comando que o reproduz.
 | Dentro do motor (consumido → publicação enfileirada), p99. p50 0,07 ms; 4.402 atualizações, 108.707 cotações, 0 descartes. | 0,3 ms | 4 | 11/12/2026 | `make bench-latency MATCHES=100 SPEED=10 SEED=42` |
 | Maior diferença Rust × Python em 10.000 estados (330.000 seleções). Probabilidades sempre; odds das seleções publicadas. | 7,6e-11 (tolerância 1e-6) | 4 | 10/12/2026 | `make test-parity` |
 | Cálculo isolado dos 16 mercados de uma partida ao vivo (criterion). Meta 200 µs; power 6,0 µs e Shin 5,7 µs. | 3,23 µs | 4 | 10/12/2026 | `make bench` |
+| Checkpoint das 100 partidas na thread crítica (6 partições de uma vez), p99. p50 205 µs; cerca de 14 KB por partição. Em rodízio, a pausa cai para cerca de 1/6. | 408 µs (agora 1 partição por vez, só se mudou) | 5 | 11/12/2026 | `teste temporário em release (ocorrência 17 em docs/ESTADO-ATUAL.md)` |
+| Gol forçado no make e2e → SUSPENSO, partida completa dentro do compose. Snapshot repreçado e ABERTO em 1,58 ms; 5 gols, 5 suspensões e reaberturas, fim FECHADO; p99 das 5 suspensões 2,17 ms. | 1,41 ms | 5 | 11/12/2026 | `make e2e` |
+| Gol criado no gerador → SUSPENSO confirmado pelo broker, p99, 100 partidas a 10x. p50 1,53 ms e p90 2,77 ms. Dentro do motor, o span suspend leva menos de 0,1 ms; o resto são os saltos pelo broker com o Mac em swap. A prova vai para a VM da Fase 12. | 5,42 ms (meta 5; n=360) | 5 | 11/12/2026 | `make bench-latency MATCHES=100 SPEED=10 SEED=42` |
 
 <!-- living-docs:end -->
 

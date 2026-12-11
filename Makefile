@@ -143,8 +143,11 @@ train: ## Train, compare and register models in MLflow, publish the champion's p
 	$(COMPOSE) --profile quant up -d --wait mlflow
 	uv run odds-train
 
-e2e: ## Simulate a full match and check the outcome
-	@echo "not implemented yet: arrives in phase 4" && exit 1
+e2e: ## Full match with a forced goal: suspend -> reprice -> reopen (SEED=, SPEED=, GOAL_MINUTE=)
+	$(COMPOSE) --profile obs --profile engine up -d --wait otel-lgtm pricing-engine
+	$(COMPOSE) --profile sim run --rm --build --entrypoint python feed-simulator /e2e/match.py \
+		--engine http://pricing-engine:9100 --seed $(or $(E2E_SEED),7) --speed $(or $(E2E_SPEED),60) \
+		--goal-minute $(or $(GOAL_MINUTE),30)
 
 bench: ## Criterion benchmarks of the pricing core
 	$(CARGO) bench -p pricing-core --bench price_match

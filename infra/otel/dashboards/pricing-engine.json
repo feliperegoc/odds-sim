@@ -4,7 +4,7 @@
   "tags": ["odds-sim"],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "10s",
   "time": {
     "from": "now-30m",
@@ -13,10 +13,111 @@
   "panels": [
     {
       "type": "stat",
-      "title": "p99 evento → odd publicada (5 min)",
+      "title": "p99 evento perigoso → SUSPENSO (meta < 5 ms)",
       "gridPos": {
         "x": 0,
         "y": 0,
+        "w": 8,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "legendFormat": "p99",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(engine_event_to_suspend_milliseconds_bucket[15m])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"]
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Suspensões nos últimos 15 min",
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "legendFormat": "suspensões",
+          "expr": "sum(increase(engine_event_to_suspend_milliseconds_count[15m]))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"]
+        }
+      }
+    },
+    {
+      "type": "text",
+      "title": "Linha do tempo de um gol",
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 6
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Cada evento perigoso gera um trace no **Tempo** (Explore → Tempo → serviço `pricing-engine`) com os spans `kafka.event_transit` → `decode` → **`suspend`** → `price` → `produce.enqueue` → `kafka.publish_ack`. Rode `make e2e` para forçar um gol e ver a sequência."
+      }
+    },
+    {
+      "type": "stat",
+      "title": "p99 evento → odd publicada (5 min)",
+      "gridPos": {
+        "x": 0,
+        "y": 6,
         "w": 6,
         "h": 6
       },
@@ -67,7 +168,7 @@
       "title": "p50 evento → odd publicada (5 min)",
       "gridPos": {
         "x": 6,
-        "y": 0,
+        "y": 6,
         "w": 6,
         "h": 6
       },
@@ -104,7 +205,7 @@
       "title": "Atualizações publicadas por segundo",
       "gridPos": {
         "x": 12,
-        "y": 0,
+        "y": 6,
         "w": 6,
         "h": 6
       },
@@ -141,7 +242,7 @@
       "title": "Cálculo de preço, p99",
       "gridPos": {
         "x": 18,
-        "y": 0,
+        "y": 6,
         "w": 6,
         "h": 6
       },
@@ -178,7 +279,7 @@
       "title": "Evento → odd publicada (p50, p95, p99) — meta p99 < 2 ms",
       "gridPos": {
         "x": 0,
-        "y": 6,
+        "y": 12,
         "w": 24,
         "h": 9
       },
@@ -245,7 +346,7 @@
       "title": "Por etapa, p99: dentro do motor e cálculo de preço",
       "gridPos": {
         "x": 0,
-        "y": 15,
+        "y": 21,
         "w": 12,
         "h": 8
       },
@@ -285,7 +386,7 @@
       "title": "Atualizações publicadas por segundo",
       "gridPos": {
         "x": 12,
-        "y": 15,
+        "y": 21,
         "w": 12,
         "h": 8
       },

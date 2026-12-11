@@ -13,7 +13,8 @@
 5. **Registre decisões.** Toda escolha relevante (tecnologia, trade-off, desvio deste plano) vira um ADR curto em `docs/adr/NNNN-titulo.md`.
 6. **Commits pequenos.** Cada fase fica numa branch `fase-NN-nome`, com commits pequenos e mensagens claras. Ao fim, abra um PR (ou peça para o usuário fazer o merge).
 7. **Nunca commite segredos.** Use `.env` (no `.gitignore`) e um `.env.example` sem valores reais.
-8. **Na dúvida, pergunte.** Se algo neste documento estiver ambíguo ou parecer errado, pergunte antes de decidir sozinho algo difícil de desfazer.
+8. **Mantenha o roteiro em vigor.** `docs/ESTADO-ATUAL.md` tem os passos de todas as fases com as mudanças já ocorridas, o passo atual e o próximo. Atualize a cada passo concluído, a cada ocorrência que mude o plano e antes de encerrar a sessão (regras no próprio arquivo).
+9. **Na dúvida, pergunte.** Se algo neste documento estiver ambíguo ou parecer errado, pergunte antes de decidir sozinho algo difícil de desfazer.
 
 ### Mensagem padrão de checkpoint
 
@@ -390,3 +391,6 @@ Depois, execute a Fase 0 e envie o checkpoint.
 | 2026-12-10 | Medição de latência por usuário, teste de ruptura (`ws-ramp`), curva de capacidade, teste a partir de 3 regiões (custo aprovado antes) e Fase 13 condicional com gateways de borda por região. | `docs/adr/0005-carga-e-multirregiao.md` |
 | 2026-12-10 | Fase 3 inclui um modelo desafiante de ML (LightGBM) comparado ao Dixon-Coles no MLflow por log-loss, RPS e calibração; o vencedor publica os parâmetros. ML também no risco (Fase 7). | `docs/adr/0006-machine-learning.md` |
 | 2026-12-10 | README vivo: diagrama animado e simulador interativo gerados de um único manifesto da arquitetura, atualizados a cada fase e conferidos na CI. | `docs/adr/0007-readme-vivo.md` |
+| 2026-12-11 | Fase 4 aceita com desvio: p99 < 2 ms comprovado na VM Linux da Fase 12. Diretriz permanente: priorizar desempenho (latência e throughput) em toda decisão. | `docs/adr/0009-motor-de-preco.md` |
+| 2026-12-11 | Fase 5 aceita com desvio: gol → SUSPENSO com p99 < 5 ms sob carga comprovado na VM Linux da Fase 12. A máquina de estados de ao vivo roda dentro do motor; Flink sai do orçamento de memória. | `docs/adr/0010-ao-vivo-e-suspensao.md` |
+| 2026-12-11 | O teste de integração de 500 partidas a 50× confere só entrega (sem perda, duplicação ou reordenação); o atraso do gerador (p99 < 50 ms) é medido no `make bench-latency` e comprovado na VM da Fase 12. | `docs/adr/0004-modelo-do-gerador.md` (atualização) |

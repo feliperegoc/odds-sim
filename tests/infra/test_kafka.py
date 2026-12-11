@@ -15,6 +15,7 @@ from infra_tools.settings import KAFKA_TOPICS
 from oddsim.v1 import (
     bet_pb2,
     common_pb2,
+    engine_checkpoint_pb2,
     market_status_pb2,
     match_event_pb2,
     model_parameters_pb2,
@@ -123,6 +124,17 @@ def _heartbeat(match_id: str) -> Message:
     return simulator_heartbeat_pb2.SimulatorHeartbeat(run_id=match_id, sent_at=_now())
 
 
+def _checkpoint(match_id: str) -> Message:
+    return engine_checkpoint_pb2.EngineCheckpoint(
+        partition=0,
+        next_offset=42,
+        matches=[
+            engine_checkpoint_pb2.MatchSnapshot(match_id=match_id, home_goals=1, started=True)
+        ],
+        taken_at=_now(),
+    )
+
+
 MESSAGES: dict[str, Callable[[str], Message]] = {
     "match.events": _match_event,
     "prices.updates": _price_update,
@@ -131,6 +143,7 @@ MESSAGES: dict[str, Callable[[str], Message]] = {
     "bets.decisions": _bet_decision,
     "models.parameters": _model_parameters,
     "simulator.heartbeat": _heartbeat,
+    "engine.checkpoints": _checkpoint,
 }
 
 

@@ -35,14 +35,27 @@ fn to_system_time(ns: i64) -> SystemTime {
     UNIX_EPOCH + Duration::from_nanos(u64::try_from(ns).unwrap_or(0))
 }
 
-/// Timestamps of one published update, carried to the delivery callback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    Price,
+    Suspension,
+    Other,
+}
+
+/// Timestamps of one published message, carried to the delivery callback.
 #[derive(Debug, Clone, Copy)]
 pub struct Stages {
+    /// What was published: a price update or a suspension command.
+    pub kind: Delivery,
     pub created_ns: Option<i64>,
     pub consumed_ns: i64,
     pub decoded_ns: i64,
     pub priced_ns: i64,
     pub enqueued_ns: i64,
+    /// When the SUSPENDED command was handed to the producer, for dangerous events.
+    pub suspended_ns: Option<i64>,
+    /// When the OPEN command that follows this (reopening) snapshot was stamped.
+    pub reopened_ns: Option<i64>,
     pub traced: bool,
 }
 
@@ -82,6 +95,8 @@ pub struct LatencyReport {
     pub event_transit_ms: Percentiles,
     /// Price update enqueued to broker acknowledgement, in ms.
     pub publish_ack_ms: Percentiles,
+    /// Dangerous event creation (generator) to broker acknowledgement of the SUSPENDED command.
+    pub event_to_suspend_ms: Percentiles,
     /// Pricing core only, in microseconds.
     pub pricing_us: Percentiles,
     pub delivered: u64,
@@ -91,6 +106,7 @@ pub struct LatencyReport {
 struct Otel {
     meters: SdkMeterProvider,
     tracer: SdkTracerProvider,
+    event_to_suspend: OtelHistogram<f64>,
     event_to_publish: OtelHistogram<f64>,
     engine_internal: OtelHistogram<f64>,
     pricing: OtelHistogram<f64>,
@@ -101,6 +117,7 @@ pub struct Telemetry {
     engine_internal_us: Mutex<Histogram<u64>>,
     event_transit_us: Mutex<Histogram<u64>>,
     publish_ack_us: Mutex<Histogram<u64>>,
+    event_to_suspend_us: Mutex<Histogram<u64>>,
     pricing_us: Mutex<Histogram<u64>>,
     delivered: AtomicU64,
     delivery_failed: AtomicU64,
@@ -115,6 +132,7 @@ impl Telemetry {
             engine_internal_us: Mutex::new(new_histogram()),
             event_transit_us: Mutex::new(new_histogram()),
             publish_ack_us: Mutex::new(new_histogram()),
+            event_to_suspend_us: Mutex::new(new_histogram()),
             pricing_us: Mutex::new(new_histogram()),
             delivered: AtomicU64::new(0),
             delivery_failed: AtomicU64::new(0),
@@ -158,6 +176,10 @@ impl Telemetry {
                 .build()
         };
         let otel = Otel {
+            event_to_suspend: histogram(
+                "engine.event_to_suspend",
+                "dangerous event creation to SUSPENDED command acked",
+            ),
             event_to_publish: histogram(
                 "engine.event_to_publish",
                 "generator event creation to price update acked",
@@ -193,6 +215,22 @@ impl Telemetry {
             return;
         }
         self.delivered.fetch_add(1, Ordering::Relaxed);
+        if stages.kind == Delivery::Suspension {
+            if let Some(created) = stages.created_ns {
+                let ns = (acked_ns - created).max(0);
+                self.event_to_suspend_us
+                    .lock()
+                    .expect("histogram lock")
+                    .saturating_record((ns as u64 / 1_000).max(1));
+                if let Some(otel) = &self.otel {
+                    otel.event_to_suspend.record(ns as f64 / 1e6, &[]);
+                }
+            }
+            return;
+        }
+        if stages.kind == Delivery::Other {
+            return;
+        }
         let internal_ns = (stages.enqueued_ns - stages.consumed_ns).max(0);
         self.engine_internal_us
             .lock()
@@ -246,6 +284,10 @@ impl Telemetry {
                 &self.publish_ack_us.lock().expect("histogram lock"),
                 1_000.0,
             ),
+            event_to_suspend_ms: percentiles(
+                &self.event_to_suspend_us.lock().expect("histogram lock"),
+                1_000.0,
+            ),
             pricing_us: percentiles(&self.pricing_us.lock().expect("histogram lock"), 1.0),
             delivered: self.delivered.load(Ordering::Relaxed),
             delivery_failed: self.delivery_failed.load(Ordering::Relaxed),
@@ -259,6 +301,7 @@ impl Telemetry {
             &self.engine_internal_us,
             &self.event_transit_us,
             &self.publish_ack_us,
+            &self.event_to_suspend_us,
             &self.pricing_us,
         ] {
             h.lock().expect("histogram lock").reset();
@@ -295,7 +338,22 @@ fn trace_stages(provider: &SdkTracerProvider, s: &Stages, acked_ns: i64) {
         stage("kafka.event_transit", created, s.consumed_ns);
     }
     stage("decode", s.consumed_ns, s.decoded_ns);
-    stage("price", s.decoded_ns, s.priced_ns);
+    let price_from = match s.suspended_ns {
+        Some(suspended) => {
+            stage("suspend", s.decoded_ns, suspended);
+            suspended
+        }
+        None => s.decoded_ns,
+    };
+    stage("price", price_from, s.priced_ns);
+    if let Some(reopened) = s.reopened_ns {
+        // The whole window in which the market was closed to bets, with pricing inside it.
+        stage(
+            "market.suspended",
+            s.suspended_ns.unwrap_or(s.decoded_ns),
+            reopened,
+        );
+    }
     stage("produce.enqueue", s.priced_ns, s.enqueued_ns);
     stage("kafka.publish_ack", s.enqueued_ns, acked_ns);
     cx.span().end_with_timestamp(to_system_time(acked_ns));
@@ -307,10 +365,13 @@ mod tests {
 
     fn stages() -> Stages {
         Stages {
+            kind: Delivery::Price,
             created_ns: Some(1_000_000),
             consumed_ns: 2_000_000,
             decoded_ns: 2_100_000,
             priced_ns: 2_200_000,
+            suspended_ns: None,
+            reopened_ns: None,
             enqueued_ns: 2_300_000,
             traced: false,
         }
