@@ -141,6 +141,8 @@ Só entram valores medidos, cada um com a data e o comando que o reproduz.
 | Checkpoint das 100 partidas na thread crítica (6 partições de uma vez), p99. p50 205 µs; cerca de 14 KB por partição. Em rodízio, a pausa cai para cerca de 1/6. | 408 µs (agora 1 partição por vez, só se mudou) | 5 | 11/12/2026 | `teste temporário em release (ocorrência 17 em docs/ESTADO-ATUAL.md)` |
 | Gol forçado no make e2e → SUSPENSO, partida completa dentro do compose. Snapshot repreçado e ABERTO em 1,58 ms; 5 gols, 5 suspensões e reaberturas, fim FECHADO; p99 das 5 suspensões 2,17 ms. | 1,41 ms | 5 | 11/12/2026 | `make e2e` |
 | Gol criado no gerador → SUSPENSO confirmado pelo broker, p99, 100 partidas a 10x. p50 1,53 ms e p90 2,77 ms. Dentro do motor, o span suspend leva menos de 0,1 ms; o resto são os saltos pelo broker com o Mac em swap. A prova vai para a VM da Fase 12. | 5,42 ms (meta 5; n=360) | 5 | 11/12/2026 | `make bench-latency MATCHES=100 SPEED=10 SEED=42` |
+| WebSockets simultâneos pelo gateway sem erros nem buracos de sequência, JSON e binário. Cerca de 2,1 milhões de quadros em 80 s, ~27 eventos/s; API com 85 MiB. | 1.000 sockets (0 erros, 0 buracos) | 6 | 12/12/2026 | `make load SCENARIO=ws-1000 HOLD_S=60` |
+| Evento no gerador → quadro lido pelo cliente, p99, 100 sockets pelo gateway. p50 2,8 ms; a parte só da API tem p99 de 3,1 ms. Com 1.000 sockets o p99 vai a 274 ms porque o k6 ocupa 5 das 8 CPUs e cada escrita custa ~150 µs no Docker Desktop; a meta de 10 ms vai para a VM da Fase 12 (desvio proposto). | 16,4 ms (meta 10) | 6 | 12/12/2026 | `STEPS=100 HOLD_S=60 ./scripts/load/run.sh` |
 
 <!-- living-docs:end -->
 

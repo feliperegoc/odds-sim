@@ -55,6 +55,16 @@ O que já existe e muda o desenho:
 13. **Desempenho do caminho dos quadros** (ocorrência 33): `TCP_NODELAY` nos sockets aceitos (sem Nagle somado ao ACK atrasado, que soma até ~40 ms a um quadro pequeno); snapshot precificado fora do lock do livro; segunda leitura do Valkey numa thread própria, em pipeline e aplicada em lotes de 256 entre os preços (antes, travava a thread do feed); runtime com uma thread por núcleo (`API_WORKER_THREADS`); quadros já esperando numa conexão saem num único flush.
 14. **Fechamento:** a API responde ao fechamento pedido pelo cliente (antes, o cliente via 1006, fechamento anormal) e fecha com 1009 quem manda mensagem grande demais.
 
+15. **Carga local e desvio proposto** (ocorrência 34; aprovação no checkpoint da Fase 6). `make load SCENARIO=ws-1000` roda gerador, motor, API, gateway e k6 na rede do Compose, com uma rodada do gerador por degrau (taxa de eventos constante, ~27 eventos/s) e os sockets assinando as partidas dessa rodada, metade em JSON e metade em binário. Resultados neste Mac (Docker Desktop, 8 CPUs e 8 GB), em `docs/benchmarks/load/`:
+
+    | Sockets             | Erros | Buracos | p50 cliente | p99 cliente | p99 só da API | Memória da API |
+    | ------------------- | ----- | ------- | ----------- | ----------- | ------------- | -------------- |
+    | 100, pelo gateway   | 0     | 0       | 2,8 ms      | 16,4 ms     | 3,1 ms        | 112 MiB        |
+    | 1.000, pelo gateway | 0     | 0       | 26 ms       | 274 ms      | 122 ms        | 85 MiB         |
+    | 1.000, direto       | 0     | 0       | 17 ms       | 167 ms      | 111 ms        | 146 MiB        |
+
+    Com 1.000 sockets, o k6 usa 5 a 6 das 8 CPUs, e cada escrita num socket custa ~150 µs na rede virtual do Docker Desktop (perfil da API: 45% da CPU em `send` → kernel). A latência cresce em linha reta com os sockets (rampa direto na API: p99 de 34, 86 e 144 ms com 250, 500 e 1.000). Motor e broker sozinhos já têm p99 de ~10 ms no Mac (ocorrência 11). **Proposta:** localmente, o `ws-1000` exige zero erros e zero buracos, e a latência fica registrada como tendência, decomposta por trecho; o p99 < 10 ms do evento até o cliente é comprovado na VM da Fase 12, com o k6 em outra máquina da mesma região (passo 12.7), como o ADR 0005 já prevê para a capacidade.
+
 ## Alternativas descartadas
 
 - **Ler o Valkey a cada mensagem ou a cada conexão:** acrescenta um salto de rede ao caminho e não traz a probabilidade justa.

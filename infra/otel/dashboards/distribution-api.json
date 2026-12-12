@@ -1,0 +1,212 @@
+{
+  "title": "odds-sim: API de distribuição",
+  "uid": "odds-sim-api",
+  "schemaVersion": 39,
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "refresh": "10s",
+  "tags": ["odds-sim"],
+  "panels": [
+    {
+      "type": "stat",
+      "title": "p99 evento → quadro no socket, 15 min (meta < 10 ms)",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "legendFormat": "p99",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(api_event_to_frame_milliseconds_bucket[15m])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 10
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"]
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Quadros entregues por segundo",
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "legendFormat": "quadros/s",
+          "expr": "sum(rate(api_receive_to_frame_milliseconds_count[1m]))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"]
+        }
+      }
+    },
+    {
+      "type": "text",
+      "title": "Como ler",
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 6
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Três trechos, todos até o quadro escrito no socket do cliente (ADR 0011, item 11): **evento** (gerador) → caminho inteiro; **publicação** (motor) → broker + API; **recebimento** (consumidor da API) → só a API. As etapas internas (feed, render, fanout) e os percentis exatos estão em `GET :9200/stats`. Rode `make load SCENARIO=ws-1000` para gerar carga."
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "p50 e p99 por trecho",
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 24,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "legendFormat": "p99 evento → quadro",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(api_event_to_frame_milliseconds_bucket[5m])))"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "legendFormat": "p99 publicação → quadro",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(api_publish_to_frame_milliseconds_bucket[5m])))"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "C",
+          "legendFormat": "p99 recebimento → quadro (API)",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(api_receive_to_frame_milliseconds_bucket[5m])))"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "D",
+          "legendFormat": "p50 evento → quadro",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(api_event_to_frame_milliseconds_bucket[5m])))"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "E",
+          "legendFormat": "p50 recebimento → quadro (API)",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(api_receive_to_frame_milliseconds_bucket[5m])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "p99 evento → quadro por formato e tipo",
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 24,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "legendFormat": "{{format}} {{kind}}",
+          "expr": "histogram_quantile(0.99, sum by (le, format, kind) (rate(api_event_to_frame_milliseconds_bucket[5m])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      }
+    }
+  ]
+}
