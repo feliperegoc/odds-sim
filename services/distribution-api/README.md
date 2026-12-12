@@ -31,6 +31,20 @@ curl -s localhost:9200/.well-known/jwks.json                 # chave pública (E
 
 O contrato REST público fica em `docs/api/openapi.json`, gerado do código (utoipa). Um teste Rust confere que ele está em dia, e um teste Python confere que é OpenAPI válido. Os testes de integração validam as respostas contra ele.
 
+## WebSocket (`GET /ws`)
+
+```text
+Authorization: Bearer <token>             # conferido no handshake (401 sem token válido)
+Sec-WebSocket-Protocol: oddsim.v1.json    # padrão: JSON canônico do Protobuf (quadros de texto)
+Sec-WebSocket-Protocol: oddsim.v1.proto   # Protobuf binário
+```
+
+- **Cliente envia** (`ClientMessage`): `{"subscribe": {"matchIds": [...]}}`, com lista vazia para todas as partidas ao vivo, ou `{"snapshotRequest": {"matchId": "..."}}`.
+- **Servidor responde** (`ServerMessage`): um `snapshot` por partida e, depois, `delta` (odds que mudaram) e `stateChange` (SUSPENSO, ABERTO, FECHADO…). Todos levam `sequence`, um contador por partida sem buracos. Quem vê um salto pede `snapshotRequest`. Há `heartbeat` a cada 5 s.
+- **Ordem:** suspensão → snapshot repreçado → reabertura, porque os estados do motor chegam no próprio fluxo de preços.
+- **Encerramentos:** token vencido gera `ERROR_CODE_TOKEN_EXPIRED` e fecha com 4001. Cliente lento (fila do perfil cheia) gera `ERROR_CODE_SLOW_CONSUMER` e fecha com 4002. Nos dois casos, o cliente reconecta e assina de novo.
+- **Fan-out por perfil:** clientes com a mesma margem, o mesmo método e o mesmo catálogo compartilham as mesmas mensagens, calculadas e serializadas uma vez por formato.
+
 ## Partida sem lacuna
 
 1. Começa a ler os dois tópicos `API_LOOKBACK_MS` antes do agora (padrão 10 s).
@@ -53,13 +67,16 @@ As regras ficam em `crates/odds-book` (módulo `live`), sem I/O e cobertas por t
 | `API_TOKEN_TTL_S` | 900 | validade do token |
 | `API_CLIENT_CACHE_TTL_MS` | 30000 | quanto tempo uma mudança no cadastro do cliente leva para valer |
 | `API_MIN_ODDS` | 1.01 | odd mínima para qualquer cliente |
+| `API_WS_QUEUE` | 4096 | mensagens na fila de cada perfil; a conexão que fica tão atrás é fechada como lenta |
+| `API_HEARTBEAT_MS` | 5000 | intervalo do heartbeat |
+| `API_EVENT_BUFFER` | 65536 | eventos do livro em espera para os perfis |
 | `API_HTTP_ADDR` | 0.0.0.0:9200 | HTTP |
 
 ## Como testar
 
 ```bash
 ./scripts/cargo.sh test -p odds-book -p distribution-api   # regras da partida (propriedade) e configuração
-uv run pytest -m integration tests/infra/test_distribution_api.py tests/infra/test_distribution_auth.py  # livro, partidas, token, configuração e margem por cliente
+uv run pytest -m integration tests/infra/test_distribution_api.py tests/infra/test_distribution_auth.py tests/infra/test_distribution_ws.py  # livro, partidas, token, margem por cliente e WebSocket
 ```
 
 ## O que observar

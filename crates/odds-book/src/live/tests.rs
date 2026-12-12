@@ -81,6 +81,12 @@ struct Engine {
 impl Engine {
     fn apply(&mut self, message: &Message) {
         match message {
+            Message::Price(u) if u.state_change.is_some() => {
+                let change = u.state_change.as_ref().unwrap();
+                self.state = change.state;
+                self.state_at_ns = changed_at_ns(change);
+                self.sequence = u.sequence;
+            }
             Message::Price(u) => {
                 if u.is_snapshot {
                     self.selections.clear();
@@ -305,6 +311,7 @@ enum Op {
     Snapshot(f64),
     Restart(u64, f64),
     State(bool, i64),
+    EngineState(bool, i64),
 }
 
 fn ops() -> impl Strategy<Value = Vec<Op>> {
@@ -313,6 +320,7 @@ fn ops() -> impl Strategy<Value = Vec<Op>> {
         1 => (0.01f64..0.95).prop_map(Op::Snapshot),
         1 => (0u64..4, 0.01f64..0.95).prop_map(|(back, p)| Op::Restart(back, p)),
         2 => (any::<bool>(), 1i64..5_000_000).prop_map(|(open, dt)| Op::State(open, dt)),
+        2 => (any::<bool>(), 1i64..5_000_000).prop_map(|(open, dt)| Op::EngineState(open, dt)),
     ];
     prop::collection::vec(op, 0..60)
 }
@@ -344,7 +352,17 @@ fn messages(ops: &[Op]) -> Vec<Message> {
                 } else {
                     MarketState::Suspended
                 };
-                out.push(Message::State(status(state, at, "pricing-engine")));
+                out.push(Message::State(status(state, at, "trading-console")));
+            }
+            Op::EngineState(open, dt) => {
+                at += dt;
+                sequence += 1;
+                let state = if *open {
+                    MarketState::Open
+                } else {
+                    MarketState::Suspended
+                };
+                out.push(Message::Price(state_update(sequence, state, at)));
             }
         }
     }
@@ -444,5 +462,86 @@ fn the_markets_touched_by_a_delta_come_back_whole() {
     assert_eq!(
         ids,
         vec![vec!["AWAY", "DRAW", "HOME"], vec!["OVER", "UNDER"]]
+    );
+}
+
+fn state_update(sequence: u64, state: MarketState, at_ns: i64) -> PriceUpdate {
+    PriceUpdate {
+        state_change: Some(status(state, at_ns, "pricing-engine")),
+        ..update(sequence, false, vec![])
+    }
+}
+
+#[test]
+fn engine_states_in_the_price_stream_keep_the_engine_order() {
+    let mut book = LiveBook::default();
+    let t = 1_700_000_000_000_000_000;
+    assert!(matches!(
+        book.apply_price(&full(1, 0.2)),
+        PriceOutcome::Snapshot { sequence: 1 }
+    ));
+    assert_eq!(
+        book.apply_price(&state_update(2, MarketState::Suspended, t)),
+        PriceOutcome::State { sequence: 2 }
+    );
+    assert!(matches!(
+        book.apply_price(&full(3, 0.25)),
+        PriceOutcome::Snapshot { sequence: 3 }
+    ));
+    assert_eq!(
+        book.apply_price(&state_update(4, MarketState::Open, t + 9)),
+        PriceOutcome::State { sequence: 4 }
+    );
+    let m = book.get(MATCH).unwrap();
+    assert_eq!(
+        (m.engine_sequence, m.state, m.state_at_ns),
+        (4, MarketState::Open as i32, t + 9)
+    );
+}
+
+#[test]
+fn a_state_already_known_moves_the_sequence_without_a_message() {
+    let mut book = LiveBook::default();
+    let t = 1_700_000_000_000_000_000;
+    book.apply_price(&full(1, 0.2));
+    // A trader suspends on markets.control; the engine echoes it in the price stream.
+    assert!(matches!(
+        book.apply_status(&status(MarketState::Suspended, t, "trading-console")),
+        StateOutcome::Changed { .. }
+    ));
+    let api_sequence = book.get(MATCH).unwrap().sequence;
+    assert_eq!(
+        book.apply_price(&state_update(2, MarketState::Suspended, t + 5)),
+        PriceOutcome::Stale
+    );
+    let m = book.get(MATCH).unwrap();
+    assert_eq!(
+        (m.engine_sequence, m.sequence, m.state_at_ns),
+        (2, api_sequence, t + 5)
+    );
+    assert!(
+        matches!(
+            book.apply_price(&update(3, false, vec![selection(0, 0.3)])),
+            PriceOutcome::Delta { .. }
+        ),
+        "no gap"
+    );
+}
+
+#[test]
+fn a_state_update_after_a_gap_still_sets_the_state() {
+    let mut book = LiveBook::default();
+    let t = 1_700_000_000_000_000_000;
+    book.apply_price(&full(1, 0.2));
+    assert_eq!(
+        book.apply_price(&state_update(3, MarketState::Suspended, t)),
+        PriceOutcome::Gap
+    );
+    let m = book.get(MATCH).unwrap();
+    assert!(!m.valid);
+    assert_eq!(
+        m.state,
+        MarketState::Suspended as i32,
+        "the state is right even when the odds are not"
     );
 }

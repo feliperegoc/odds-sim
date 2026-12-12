@@ -29,6 +29,9 @@ use tokio::sync::broadcast;
 
 use crate::config::ApiConfig;
 use crate::fixtures::FixtureBook;
+
+/// `MarketStatus.origin` of the pricing engine's commands.
+pub const ENGINE_ORIGIN: &str = "pricing-engine";
 use crate::hub::{BookEvent, BookEventKind};
 
 /// Shared between the feed thread and HTTP.
@@ -153,6 +156,17 @@ fn price_event(book: &LiveBook, update: &PriceUpdate, outcome: PriceOutcome) -> 
                 markets: live.markets_of(&changed),
             },
         ),
+        PriceOutcome::State { sequence } => {
+            let change = update.state_change.as_ref()?;
+            (
+                sequence,
+                BookEventKind::State {
+                    state: change.state,
+                    reason: change.reason,
+                    changed_at: change.changed_at,
+                },
+            )
+        }
         PriceOutcome::Stale | PriceOutcome::Gap | PriceOutcome::Ignored => return None,
     };
     Some(BookEvent {
@@ -329,6 +343,9 @@ fn apply(
         }
     } else if topic == config.control_topic {
         match MarketStatus::decode(payload) {
+            // The engine's own states come in order inside prices.updates (ADR 0011, 3b);
+            // here only commands from other origins (traders) apply.
+            Ok(command) if command.origin == ENGINE_ORIGIN => {}
             Ok(command) => {
                 let outcome = books
                     .live

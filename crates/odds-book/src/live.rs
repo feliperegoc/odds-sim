@@ -72,6 +72,9 @@ impl LiveMatch {
 pub enum PriceOutcome {
     /// Replaced the book: send the clients a snapshot with this API sequence.
     Snapshot { sequence: u64 },
+    /// An engine state transition carried in the price stream (ADR 0011, item 3b) changed the
+    /// state: send the clients a state change with this API sequence.
+    State { sequence: u64 },
     /// Changed these selections: send the clients a delta with this API sequence.
     Delta {
         sequence: u64,
@@ -181,6 +184,9 @@ impl LiveBook {
     }
 
     pub fn apply_price(&mut self, update: &PriceUpdate) -> PriceOutcome {
+        if let Some(change) = &update.state_change {
+            return self.apply_state_update(update, change);
+        }
         let entry = self.matches.entry(update.match_id.clone()).or_default();
         if update.is_snapshot {
             entry.selections.clear();
@@ -262,11 +268,39 @@ impl LiveBook {
         (prices, state)
     }
 
+    /// A price-stream update that carries a state transition and no prices: it takes its
+    /// place in the price sequence like a delta, and sets the state by time.
+    fn apply_state_update(&mut self, update: &PriceUpdate, change: &MarketStatus) -> PriceOutcome {
+        let entry = self.matches.entry(update.match_id.clone()).or_default();
+        if update.sequence <= entry.engine_sequence {
+            self.counters.stale += 1;
+            return PriceOutcome::Stale;
+        }
+        let gap = update.sequence != entry.engine_sequence + 1;
+        entry.engine_sequence = update.sequence;
+        if gap {
+            entry.valid = false;
+            self.counters.gaps += 1;
+        }
+        let outcome = self.apply_state(&update.match_id, change.state, changed_at_ns(change));
+        match outcome {
+            _ if gap => PriceOutcome::Gap,
+            StateOutcome::Changed { sequence } => PriceOutcome::State { sequence },
+            StateOutcome::Stored => PriceOutcome::Ignored,
+            StateOutcome::Stale => PriceOutcome::Stale,
+        }
+    }
+
     fn apply_state(&mut self, match_id: &str, state: i32, at: i64) -> StateOutcome {
         let entry = self.matches.entry(match_id.to_owned()).or_default();
         let unknown = entry.state == MarketState::Unspecified as i32;
-        if !unknown && (at < entry.state_at_ns || (at == entry.state_at_ns && state == entry.state))
-        {
+        if !unknown && at <= entry.state_at_ns {
+            return StateOutcome::Stale;
+        }
+        if !unknown && state == entry.state {
+            // Same state, newer time (e.g. the engine echoing a trader's command): keep the
+            // time, send nothing.
+            entry.state_at_ns = at;
             return StateOutcome::Stale;
         }
         entry.state = state;
