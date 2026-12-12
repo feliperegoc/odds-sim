@@ -10,6 +10,54 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/clients/{client_id}/config": {
+      "get": {
+        "tags": [],
+        "summary": "Commercial settings of the calling client (only its own).",
+        "operationId": "client_config",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "path",
+            "description": "The caller's client id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Client settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientConfig"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Another client's settings"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/fixtures": {
       "get": {
         "tags": [],
@@ -39,10 +87,193 @@
           }
         }
       }
+    },
+    "/markets": {
+      "get": {
+        "tags": [],
+        "summary": "Current odds of one match for the calling client: its margin, method and catalog.",
+        "operationId": "markets",
+        "parameters": [
+          {
+            "name": "match_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Snapshot of the match for this client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchSnapshotJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown match or not served (gap until the next snapshot)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/oauth/token": {
+      "post": {
+        "tags": [],
+        "summary": "OAuth2 client credentials grant: a short-lived bearer token for a client.",
+        "operationId": "token",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessToken"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unsupported grant type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unknown client or wrong secret",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AccessToken": {
+        "type": "object",
+        "description": "Body of a successful `POST /oauth/token`.",
+        "required": [
+          "access_token",
+          "token_type",
+          "expires_in"
+        ],
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds until the token expires."
+          },
+          "token_type": {
+            "type": "string",
+            "description": "Always `Bearer`."
+          }
+        }
+      },
+      "ClientConfig": {
+        "type": "object",
+        "description": "What `GET /clients/{client_id}/config` returns.",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "margin",
+          "margin_method",
+          "odds_tolerance",
+          "live_bet_delay_ms",
+          "max_stake_minor",
+          "exposure_cap_minor",
+          "currency",
+          "catalog"
+        ],
+        "properties": {
+          "catalog": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Market types the client receives (`MATCH_RESULT`, `TOTAL_GOALS`, ...)."
+          },
+          "code": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "exposure_cap_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string"
+          },
+          "live_bet_delay_ms": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "margin": {
+            "type": "number",
+            "format": "double",
+            "description": "Bookmaker margin applied to this client's odds (rule 3)."
+          },
+          "margin_method": {
+            "type": "string",
+            "description": "PROPORTIONAL, POWER or SHIN."
+          },
+          "max_stake_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "odds_tolerance": {
+            "type": "number",
+            "format": "double",
+            "description": "Largest relative odds move accepted when a bet is placed (rule 8)."
+          }
+        }
+      },
       "Fixture": {
         "type": "object",
         "description": "One match as listed by `GET /fixtures`.",
@@ -109,6 +340,133 @@
           "FINISHED",
           "ABANDONED"
         ]
+      },
+      "MarketKeyJson": {
+        "type": "object",
+        "required": [
+          "matchId",
+          "marketType"
+        ],
+        "properties": {
+          "line": {
+            "type": "number",
+            "format": "double",
+            "description": "Omitted when 0."
+          },
+          "marketType": {
+            "type": "string",
+            "description": "`MARKET_TYPE_MATCH_RESULT`, ..."
+          },
+          "matchId": {
+            "type": "string"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "Omitted when empty."
+          }
+        }
+      },
+      "MatchSnapshotJson": {
+        "type": "object",
+        "description": "Canonical Protobuf JSON of `oddsim.v1.ClientMatchSnapshot` (the same body as the WebSocket\nsnapshot). Documentation mirror; a test keeps it equal to the real serialization.",
+        "required": [
+          "matchId",
+          "sequence",
+          "state",
+          "selections"
+        ],
+        "properties": {
+          "matchId": {
+            "type": "string"
+          },
+          "selections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SelectionJson"
+            }
+          },
+          "sequence": {
+            "type": "string",
+            "description": "uint64 as a decimal string (Protobuf JSON mapping)."
+          },
+          "state": {
+            "type": "string",
+            "description": "`MARKET_STATE_OPEN`, `MARKET_STATE_SUSPENDED`, ..."
+          }
+        }
+      },
+      "OAuthError": {
+        "type": "object",
+        "description": "OAuth2 error body (RFC 6749, section 5.2).",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "SelectionJson": {
+        "type": "object",
+        "required": [
+          "market",
+          "selectionId",
+          "odds",
+          "state"
+        ],
+        "properties": {
+          "market": {
+            "$ref": "#/components/schemas/MarketKeyJson"
+          },
+          "odds": {
+            "type": "number",
+            "format": "double",
+            "description": "Decimal odds after this client's margin."
+          },
+          "selectionId": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "withdrawn": {
+            "type": "boolean",
+            "description": "Omitted when false."
+          }
+        }
+      },
+      "TokenRequest": {
+        "type": "object",
+        "description": "Form of `POST /oauth/token`; the client may authenticate with HTTP Basic instead.",
+        "required": [
+          "grant_type"
+        ],
+        "properties": {
+          "client_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "client_secret": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "grant_type": {
+            "type": "string",
+            "description": "Must be `client_credentials`."
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
       }
     }
   }

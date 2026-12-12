@@ -2,6 +2,7 @@
 //! without gaps from Valkey and the recent messages, and kept current from Redpanda.
 
 pub mod auth;
+pub mod clients;
 pub mod config;
 pub mod feed;
 pub mod fixtures;

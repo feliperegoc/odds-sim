@@ -4,6 +4,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Context as _;
+use distribution_api::auth::TokenIssuer;
+use distribution_api::clients::ClientStore;
 use distribution_api::config::ApiConfig;
 use distribution_api::feed::{self, Books, FeedStatus};
 use distribution_api::http::{AppState, router, stats_value};
@@ -18,11 +20,25 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
     let config = ApiConfig::load().context("invalid API_* configuration")?;
-    tracing::info!(?config, "starting distribution api");
+    tracing::info!(config = ?config.redacted(), "starting distribution api");
 
+    let issuer = if config.jwt_private_key.is_empty() {
+        tracing::warn!(
+            "API_JWT_PRIVATE_KEY not set: ephemeral signing key, tokens die with the process"
+        );
+        TokenIssuer::ephemeral(config.token_ttl_s)?
+    } else {
+        TokenIssuer::from_pem(&config.jwt_private_key, config.token_ttl_s)?
+    };
     let state = AppState {
         books: Books::default(),
         status: Arc::new(FeedStatus::default()),
+        issuer: Arc::new(issuer),
+        clients: Arc::new(ClientStore::new(
+            &config.postgres_url,
+            std::time::Duration::from_millis(config.client_cache_ttl_ms),
+        )),
+        min_odds: config.min_odds,
     };
     let listener = tokio::net::TcpListener::bind(&config.http_addr)
         .await

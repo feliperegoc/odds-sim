@@ -13,6 +13,15 @@ pub struct ApiConfig {
     pub control_topic: String,
     pub events_topic: String,
     pub valkey_url: String,
+    /// Clients, catalogs and credentials (libpq URL).
+    pub postgres_url: String,
+    /// Ed25519 PKCS#8 PEM signing the access tokens; empty = an ephemeral key per start.
+    pub jwt_private_key: String,
+    pub token_ttl_s: i64,
+    /// A change to a client in Postgres reaches the API within this time.
+    pub client_cache_ttl_ms: u64,
+    /// Lowest odds sent to any client (rule 3).
+    pub min_odds: f64,
     /// At start-up the topics are read from this long before now, so the messages Valkey did
     /// not hold yet are not missed; the second look at Valkey happens this long after loading.
     pub lookback_ms: u64,
@@ -35,6 +44,11 @@ impl Default for ApiConfig {
             control_topic: "markets.control".into(),
             events_topic: "match.events".into(),
             valkey_url: "redis://localhost:6379".into(),
+            postgres_url: "postgres://odds@localhost:5432/odds".into(),
+            jwt_private_key: String::new(),
+            token_ttl_s: 900,
+            client_cache_ttl_ms: 30_000,
+            min_odds: 1.01,
             lookback_ms: 10_000,
             fixtures_lookback_ms: 10_800_000,
             http_addr: "0.0.0.0:9200".into(),
@@ -46,6 +60,21 @@ impl Default for ApiConfig {
 }
 
 impl ApiConfig {
+    /// Configuration safe to log (no key material).
+    pub fn redacted(&self) -> Self {
+        let mut copy = self.clone();
+        if !copy.jwt_private_key.is_empty() {
+            copy.jwt_private_key = "<set>".into();
+        }
+        if let Some(at) = copy.postgres_url.find('@')
+            && let Some(colon) = copy.postgres_url[..at].rfind(':')
+            && colon > "postgres://".len()
+        {
+            copy.postgres_url.replace_range(colon + 1..at, "***");
+        }
+        copy
+    }
+
     pub fn load() -> Result<Self, Box<figment::Error>> {
         Figment::from(Serialized::defaults(Self::default()))
             .merge(Env::prefixed("API_"))
@@ -70,5 +99,21 @@ mod tests {
             assert_eq!(config.prices_topic, "prices.updates");
             Ok(())
         });
+    }
+
+    #[test]
+    fn secrets_never_reach_the_logs() {
+        let config = ApiConfig {
+            jwt_private_key: "configured-signing-key-value".into(),
+            postgres_url: "postgres://odds:hunter2@postgres:5432/odds".into(),
+            ..ApiConfig::default()
+        };
+        let shown = format!("{:?}", config.redacted());
+        assert!(
+            !shown.contains("hunter2") && !shown.contains("configured-signing-key-value"),
+            "{shown}"
+        );
+        assert!(shown.contains("jwt_private_key: \"<set>\""), "{shown}");
+        assert!(shown.contains("postgres://odds:***@postgres:5432/odds"));
     }
 }

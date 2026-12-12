@@ -25,6 +25,7 @@ infra = [
     "redis>=5.0",
     "clickhouse-connect>=0.8",
     "jsonschema>=4.23",
+    "argon2-cffi>=23.1",
 ]
 
 [tool.uv]
