@@ -54,7 +54,7 @@ components:
   - id: api
     name: API de distribuição
     tech: Rust axum · Envoy
-    role: Mantém em memória o livro de todas as partidas, lido do Redpanda e iniciado sem lacunas a partir do Valkey; entrega snapshot e deltas numerados por WebSocket, com margem, limites e catálogo de cada sportsbook.
+    role: Mantém em memória o livro de todas as partidas, lido do Redpanda e iniciado sem lacunas a partir do Valkey; entrega snapshot e deltas numerados por WebSocket, com margem, limites e catálogo de cada sportsbook. O Envoy na frente confere o token e limita a taxa de cada cliente.
     phase: 6
     path: services/distribution-api
     critical: true

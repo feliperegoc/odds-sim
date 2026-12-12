@@ -31,11 +31,12 @@ def compose() -> list[str]:
 
 
 def run_compose(
-    compose: list[str], *args: str, timeout: float = 120
+    compose: list[str], *args: str, timeout: float = 120, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
+    """Runs `docker compose`; `env` overrides variables of `.env` for this call only."""
     return subprocess.run(
         [*compose, *args], cwd=REPO_ROOT, capture_output=True, text=True, check=True,
-        timeout=timeout,
+        timeout=timeout, env={**os.environ, **(env or {})},
     )  # fmt: skip
 
 

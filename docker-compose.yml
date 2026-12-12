@@ -7,6 +7,7 @@
 #   obs       grafana/otel-lgtm (metrics, logs, traces)
 #   quant     MLflow tracking server and model registry (built from infra/mlflow)
 #   engine    pricing engine (built from services/pricing-engine)
+#   api       distribution API and its Envoy gateway (services/distribution-api, infra/envoy)
 #   sim       one-shot feed simulator container (docker compose run --rm feed-simulator ...)
 #   tools     one-shot utilities (database migrations)
 
@@ -267,6 +268,44 @@ services:
     deploy:
       resources:
         limits: { memory: 192M }
+
+  # Envoy in front of the API (ADR 0011, item 10): JWT check and a rate-limit bucket per client.
+  gateway:
+    <<: *defaults
+    image: envoyproxy/envoy:v1.38.3
+    profiles: [api]
+    entrypoint: [/etc/envoy/render.sh]
+    volumes: [./infra/envoy:/etc/envoy:ro]
+    environment:
+      GATEWAY_UPSTREAM_HOST: distribution-api
+      GATEWAY_UPSTREAM_PORT: "9200"
+      GATEWAY_JWKS_CACHE: ${GATEWAY_JWKS_CACHE:-10s}
+      GATEWAY_MAX_CLIENTS: ${GATEWAY_MAX_CLIENTS:-1000}
+      GATEWAY_MAX_CONNECTIONS: ${GATEWAY_MAX_CONNECTIONS:-5000}
+      GATEWAY_CLIENT_BURST: ${GATEWAY_CLIENT_BURST:-100}
+      GATEWAY_CLIENT_REFILL: ${GATEWAY_CLIENT_REFILL:-50}
+      GATEWAY_PUBLIC_BURST: ${GATEWAY_PUBLIC_BURST:-50}
+      GATEWAY_PUBLIC_REFILL: ${GATEWAY_PUBLIC_REFILL:-20}
+      GATEWAY_REFILL_INTERVAL: ${GATEWAY_REFILL_INTERVAL:-1s}
+      GATEWAY_CONCURRENCY: ${GATEWAY_CONCURRENCY:-2}
+      GATEWAY_LOG: ${GATEWAY_LOG:-warn}
+    ports: ["${GATEWAY_HTTP_PORT:-8000}:8000"]
+    healthcheck:
+      test:
+        [
+          CMD,
+          bash,
+          -c,
+          'exec 3<>/dev/tcp/127.0.0.1/9901 && printf "GET /ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 && grep -q LIVE <&3',
+        ]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    depends_on:
+      distribution-api: { condition: service_started }
+    deploy:
+      resources:
+        limits: { memory: 128M }
 
   feed-simulator:
     build: { context: ., dockerfile: services/feed-simulator/Dockerfile }

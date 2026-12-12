@@ -161,8 +161,8 @@ engine-up: ## Build and start the pricing engine (profile engine)
 openapi: ## Regenerate docs/api/openapi.json from the distribution API code
 	UPDATE_OPENAPI=1 $(CARGO) test -q -p distribution-api openapi_document_is_up_to_date
 
-api-up: ## Build and start the distribution API with the engine (profiles engine and api)
-	$(COMPOSE) --profile engine --profile api up -d --build --wait pricing-engine distribution-api
+api-up: ## Build and start the distribution API, its Envoy gateway and the engine (profiles engine, api)
+	$(COMPOSE) --profile engine --profile api up -d --build --wait pricing-engine distribution-api gateway
 
 load: ## k6 load tests (SCENARIO=<name>)
 	@echo "not implemented yet: arrives in phase 6" && exit 1
