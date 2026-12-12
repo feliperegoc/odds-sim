@@ -71,6 +71,7 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 | Modelos → Motor de preço | parâmetros | JSON versionado · Valkey + tópico | controle, dados e telemetria | ✅ pronto |
 | Motor de preço → Valkey | livro atual | odds:book (fora do caminho crítico) | odd | ✅ pronto |
 | Valkey → API de distribuição | livro na partida | carga + reconciliação | controle, dados e telemetria | 🛠️ em construção |
+| Redpanda → API de distribuição | MatchEvent | tópico match.events (partidas) | evento | 🛠️ em construção |
 | Motor de preço → API de distribuição | PriceUpdate (deltas) | tópico prices.updates | odd | 🛠️ em construção |
 | Motor de preço → ClickHouse | histórico em lote | inserção assíncrona | odd | ✅ pronto |
 | API de distribuição → Sportsbooks | snapshot + deltas | WebSocket | odd | 🛠️ em construção |

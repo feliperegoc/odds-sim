@@ -192,6 +192,13 @@ links:
       via: odds:book (fora do caminho crítico),
     }
   - { from: valkey, to: api, kind: control, message: livro na partida, via: carga + reconciliação }
+  - {
+      from: redpanda,
+      to: api,
+      kind: event,
+      message: MatchEvent,
+      via: tópico match.events (partidas),
+    }
   - { from: engine, to: api, kind: odds, message: PriceUpdate (deltas), via: tópico prices.updates }
   - {
       from: engine,
