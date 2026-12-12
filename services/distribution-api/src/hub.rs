@@ -11,8 +11,8 @@ use std::sync::Arc;
 use axum::extract::ws::Utf8Bytes;
 use bytes::Bytes;
 use odds_proto::v1::{
-    ClientMatchSnapshot, ClientSelection, MarketState, MarketType, MatchStateChange, OddsDelta,
-    SelectionPrice, ServerMessage, server_message,
+    ClientMatchSnapshot, ClientSelection, MarketType, MatchStateChange, OddsDelta, SelectionPrice,
+    ServerMessage, server_message,
 };
 use pbjson_types::Timestamp;
 use prost::Message as _;
@@ -28,6 +28,9 @@ pub struct BookEvent {
     pub kind: BookEventKind,
     pub source_event_id: String,
     pub source_event_created_at: Option<Timestamp>,
+    /// When the engine published the update behind this event; `None` for events the API
+    /// made itself (state commands from `markets.control`, the second look at Valkey).
+    pub published_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -50,13 +53,10 @@ pub enum BookEventKind {
     },
 }
 
-/// State shown to clients: a match without any command yet is open (ocorrência 26).
+/// State shown to clients: a match without any command yet is open (ocorrência 26). The
+/// book applies the same rule to send a state change only when this changes.
 pub fn client_state(state: i32) -> i32 {
-    if state == MarketState::Unspecified as i32 {
-        MarketState::Open as i32
-    } else {
-        state
-    }
+    odds_book::live::shown_state(state)
 }
 
 /// The terms that decide what a client receives; clients with equal terms share one.
@@ -138,6 +138,7 @@ impl Profile {
             sequence,
             state,
             selections: self.price(group_by_market(selections), state),
+            source_event_created_at: None,
         }
     }
 
@@ -145,9 +146,12 @@ impl Profile {
     /// catalog is still sent (empty), so the sequence a client sees never has a hole.
     pub fn render(&self, event: &BookEvent) -> ServerMessage {
         let payload = match &event.kind {
-            BookEventKind::Snapshot { state, selections } => server_message::Payload::Snapshot(
-                self.snapshot(&event.match_id, event.sequence, *state, selections),
-            ),
+            BookEventKind::Snapshot { state, selections } => {
+                server_message::Payload::Snapshot(ClientMatchSnapshot {
+                    source_event_created_at: event.source_event_created_at,
+                    ..self.snapshot(&event.match_id, event.sequence, *state, selections)
+                })
+            }
             BookEventKind::Delta { state, markets } => {
                 let state = client_state(*state);
                 server_message::Payload::Delta(OddsDelta {
@@ -168,6 +172,7 @@ impl Profile {
                 state: client_state(*state),
                 reason: *reason,
                 changed_at: *changed_at,
+                source_event_created_at: event.source_event_created_at,
             }),
         };
         ServerMessage {
@@ -176,11 +181,48 @@ impl Profile {
     }
 }
 
+/// What a streamed frame is, for the latency histograms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FrameKind {
+    Snapshot,
+    Delta,
+    State,
+    Other,
+}
+
+impl FrameKind {
+    pub const ALL: [Self; 4] = [Self::Snapshot, Self::Delta, Self::State, Self::Other];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Snapshot => "snapshot",
+            Self::Delta => "delta",
+            Self::State => "state",
+            Self::Other => "other",
+        }
+    }
+}
+
+/// Nanoseconds since the Unix epoch of a Protobuf timestamp.
+pub fn timestamp_ns(timestamp: &Timestamp) -> i64 {
+    timestamp
+        .seconds
+        .saturating_mul(1_000_000_000)
+        .saturating_add(i64::from(timestamp.nanos))
+}
+
 /// One message encoded in both WebSocket formats, shared by every connection of a profile.
 #[derive(Debug, Clone)]
 pub struct Frames {
     pub match_id: Arc<str>,
     pub sequence: u64,
+    pub kind: FrameKind,
+    /// Creation time of the event behind the message (ns since the epoch), if any: the start
+    /// of the event-to-frame latency measured when the frame reaches each socket.
+    pub source_created_ns: Option<i64>,
+    /// When the engine published the update (ns since the epoch): the start of the
+    /// publish-to-frame latency, the API's own share (broker transit included).
+    pub published_ns: Option<i64>,
     /// Canonical Protobuf JSON (text frames, default); cheap to clone.
     pub json: Utf8Bytes,
     /// Protobuf binary (subprotocol `oddsim.v1.proto`).
@@ -188,16 +230,43 @@ pub struct Frames {
 }
 
 impl Frames {
+    /// The frames of a book event for one profile.
+    pub fn for_event(profile: &Profile, event: &BookEvent) -> Self {
+        Self {
+            published_ns: event.published_at.as_ref().map(timestamp_ns),
+            ..Self::encode(&profile.render(event))
+        }
+    }
+
     pub fn encode(message: &ServerMessage) -> Self {
-        let (match_id, sequence) = match &message.payload {
-            Some(server_message::Payload::Snapshot(s)) => (s.match_id.as_str(), s.sequence),
-            Some(server_message::Payload::Delta(d)) => (d.match_id.as_str(), d.sequence),
-            Some(server_message::Payload::StateChange(s)) => (s.match_id.as_str(), s.sequence),
-            _ => ("", 0),
+        use server_message::Payload;
+        let (match_id, sequence, kind, created) = match &message.payload {
+            Some(Payload::Snapshot(s)) => (
+                s.match_id.as_str(),
+                s.sequence,
+                FrameKind::Snapshot,
+                s.source_event_created_at,
+            ),
+            Some(Payload::Delta(d)) => (
+                d.match_id.as_str(),
+                d.sequence,
+                FrameKind::Delta,
+                d.source_event_created_at,
+            ),
+            Some(Payload::StateChange(s)) => (
+                s.match_id.as_str(),
+                s.sequence,
+                FrameKind::State,
+                s.source_event_created_at,
+            ),
+            _ => ("", 0, FrameKind::Other, None),
         };
         Self {
             match_id: match_id.into(),
             sequence,
+            kind,
+            source_created_ns: created.as_ref().map(timestamp_ns),
+            published_ns: None,
             json: Utf8Bytes::from(
                 serde_json::to_string(message).expect("protobuf messages always serialize"),
             ),

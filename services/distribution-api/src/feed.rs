@@ -175,6 +175,7 @@ fn price_event(book: &LiveBook, update: &PriceUpdate, outcome: PriceOutcome) -> 
         kind,
         source_event_id: update.source_event_id.clone(),
         source_event_created_at: update.source_event_created_at,
+        published_at: update.published_at,
     })
 }
 
@@ -195,6 +196,7 @@ fn state_event(
         },
         source_event_id: String::new(),
         source_event_created_at: None,
+        published_at: None,
     }
 }
 
@@ -276,6 +278,7 @@ pub fn run(
                                 kind: snapshot_kind(live),
                                 source_event_id: String::new(),
                                 source_event_created_at: None,
+                                published_at: None,
                             });
                         }
                         if let StateOutcome::Changed { sequence } = state {

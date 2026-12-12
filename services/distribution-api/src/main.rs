@@ -9,6 +9,7 @@ use distribution_api::clients::ClientStore;
 use distribution_api::config::ApiConfig;
 use distribution_api::feed::{self, Books, FeedStatus};
 use distribution_api::http::{AppState, router, stats_value};
+use distribution_api::latency::Latency;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
@@ -46,6 +47,11 @@ async fn main() -> anyhow::Result<()> {
         min_odds: config.min_odds,
         hub,
         heartbeat: std::time::Duration::from_millis(config.heartbeat_ms.max(100)),
+        latency: Arc::new(if config.otlp_endpoint.is_empty() {
+            Latency::local()
+        } else {
+            Latency::with_otlp(&config.otlp_endpoint, config.telemetry_export_ms)?
+        }),
     };
     let listener = tokio::net::TcpListener::bind(&config.http_addr)
         .await

@@ -37,6 +37,9 @@ pub struct ApiConfig {
     pub fixtures_lookback_ms: u64,
     pub http_addr: String,
     pub stats_log_secs: u64,
+    /// OTLP/HTTP collector for the latency histogram; empty = in-process only.
+    pub otlp_endpoint: String,
+    pub telemetry_export_ms: u64,
     /// librdkafka: send small messages at once instead of waiting to coalesce them (Nagle).
     pub socket_nagle_disable: bool,
     /// librdkafka: longest time the broker may hold a fetch when there is no data.
@@ -63,6 +66,8 @@ impl Default for ApiConfig {
             fixtures_lookback_ms: 10_800_000,
             http_addr: "0.0.0.0:9200".into(),
             stats_log_secs: 30,
+            otlp_endpoint: String::new(),
+            telemetry_export_ms: 5_000,
             socket_nagle_disable: true,
             fetch_wait_max_ms: 10,
         }

@@ -545,3 +545,65 @@ fn a_state_update_after_a_gap_still_sets_the_state() {
         "the state is right even when the odds are not"
     );
 }
+
+#[test]
+fn the_second_look_at_a_match_without_commands_sends_nothing() {
+    // Found by the WebSocket test (ocorrência 31): the reconcile turned "no command" into
+    // "no command" and the clients saw an OPEN out of nowhere.
+    let mut engine = Engine::default();
+    engine.apply(&Message::Price(full(1, 0.2)));
+    let mut book = LiveBook::default();
+    book.apply_price(&full(1, 0.2));
+    let before = book.get(MATCH).unwrap().sequence;
+    let (prices, state) = book.reconcile(&engine.stored());
+    assert_eq!(prices, None);
+    assert_eq!(state, StateOutcome::Stored);
+    assert_eq!(book.get(MATCH).unwrap().sequence, before);
+}
+
+#[test]
+fn a_first_open_is_not_news_to_the_clients() {
+    // Without commands the clients already see the match open (ocorrência 26).
+    let mut book = LiveBook::default();
+    let t = 1_700_000_000_000_000_000;
+    book.apply_price(&full(1, 0.2));
+    let before = book.get(MATCH).unwrap().sequence;
+    assert_eq!(
+        book.apply_status(&status(MarketState::Open, t, "trading-console")),
+        StateOutcome::Stored
+    );
+    let m = book.get(MATCH).unwrap();
+    assert_eq!(
+        (m.state, m.state_at_ns, m.sequence),
+        (MarketState::Open as i32, t, before)
+    );
+    assert_eq!(
+        book.apply_price(&state_update(2, MarketState::Open, t + 1)),
+        PriceOutcome::Stale
+    );
+    assert!(matches!(
+        book.apply_status(&status(MarketState::Suspended, t + 2, "trading-console")),
+        StateOutcome::Changed { .. }
+    ));
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(512))]
+
+    /// Every state message to the clients changes what they see: never an OPEN after OPEN.
+    #[test]
+    fn a_state_message_always_changes_what_the_client_sees(plan in ops()) {
+        let mut book = LiveBook::default();
+        for m in messages(&plan) {
+            let shown_before = book.get(MATCH).map(|l| shown_state(l.state));
+            let sent = match &m {
+                Message::Price(u) => matches!(book.apply_price(u), PriceOutcome::State { .. }),
+                Message::State(s) => matches!(book.apply_status(s), StateOutcome::Changed { .. }),
+            };
+            if sent {
+                let shown_after = shown_state(book.get(MATCH).unwrap().state);
+                prop_assert_ne!(Some(shown_after), shown_before);
+            }
+        }
+    }
+}

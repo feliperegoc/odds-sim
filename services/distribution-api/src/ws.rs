@@ -28,6 +28,7 @@ use tokio::sync::broadcast::{self, error::RecvError};
 use crate::fixtures::FixtureStatus;
 use crate::http::AppState;
 use crate::hub::{BookEvent, Frames, Profile};
+use crate::latency::{Format, now_ns};
 
 /// Subprotocol of binary Protobuf frames.
 pub const BINARY_PROTOCOL: &str = "oddsim.v1.proto";
@@ -68,7 +69,7 @@ impl ProfileHub {
             loop {
                 match events.recv().await {
                     Ok(event) => {
-                        let frames = Frames::encode(&profile.render(&event));
+                        let frames = Frames::for_event(&profile, &event);
                         let _ = sender.send(Arc::new(frames));
                     }
                     Err(RecvError::Lagged(missed)) => {
@@ -163,7 +164,13 @@ impl Connection {
                 incoming = socket.recv() => match incoming {
                     Some(Ok(Message::Text(text))) => self.handle(&mut socket, text.as_bytes()).await,
                     Some(Ok(Message::Binary(bytes))) => self.handle(&mut socket, &bytes).await,
-                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break Flow::Continue,
+                    Some(Ok(Message::Close(_))) => {
+                        // The library has queued the answer to the client's close frame; one
+                        // more read sends it and ends the handshake (no abnormal 1006).
+                        let _ = tokio::time::timeout(Duration::from_secs(1), socket.recv()).await;
+                        break Flow::Continue;
+                    }
+                    None | Some(Err(_)) => break Flow::Continue,
                     Some(Ok(_)) => Flow::Continue, // ping/pong are answered by the library
                 },
                 frame = frames.recv() => match frame {
@@ -247,13 +254,25 @@ impl Connection {
             Some(_) => {}
         }
         self.sent.insert(frame.match_id.to_string(), frame.sequence);
-        let message = if self.binary {
-            Message::Binary(frame.binary.clone())
+        let (message, format) = if self.binary {
+            (Message::Binary(frame.binary.clone()), Format::Binary)
         } else {
-            Message::Text(frame.json.clone())
+            (Message::Text(frame.json.clone()), Format::Json)
         };
         match socket.send(message).await {
-            Ok(()) => Flow::Continue,
+            Ok(()) => {
+                // Written to this client's socket: the end of event-to-frame (ADR 0011, 11).
+                if frame.source_created_ns.is_some() || frame.published_ns.is_some() {
+                    self.state.latency.record(
+                        format,
+                        frame.kind,
+                        frame.source_created_ns,
+                        frame.published_ns,
+                        now_ns(),
+                    );
+                }
+                Flow::Continue
+            }
             Err(_) => Flow::Close(1011, "send failed"),
         }
     }

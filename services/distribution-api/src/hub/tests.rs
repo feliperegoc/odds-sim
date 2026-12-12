@@ -62,6 +62,7 @@ fn event(sequence: u64, kind: BookEventKind) -> BookEvent {
         kind,
         source_event_id: "e-9".into(),
         source_event_created_at: None,
+        published_at: None,
     }
 }
 
@@ -198,4 +199,76 @@ fn frames_are_canonical_json_or_protobuf_binary() {
         odds_proto::v1::ServerMessage::decode(frames.binary.as_ref()).unwrap(),
         message
     );
+}
+
+#[test]
+fn every_streamed_message_carries_the_source_event_time() {
+    let created = Timestamp {
+        seconds: 1_800_000_000,
+        nanos: 123_456_789,
+    };
+    let kinds = [
+        BookEventKind::Snapshot {
+            state: MarketState::Open as i32,
+            selections: result_market(),
+        },
+        BookEventKind::Delta {
+            state: MarketState::Open as i32,
+            markets: vec![result_market()],
+        },
+        BookEventKind::State {
+            state: MarketState::Suspended as i32,
+            reason: MarketStatusReason::Goal as i32,
+            changed_at: None,
+        },
+    ];
+    let expected = [FrameKind::Snapshot, FrameKind::Delta, FrameKind::State];
+    for (kind, expected) in kinds.into_iter().zip(expected) {
+        let mut e = event(3, kind);
+        e.source_event_created_at = Some(created);
+        let message = profile(0.05, &["MATCH_RESULT"]).render(&e);
+        let carried = match message.payload.as_ref().unwrap() {
+            server_message::Payload::Snapshot(s) => s.source_event_created_at,
+            server_message::Payload::Delta(d) => d.source_event_created_at,
+            server_message::Payload::StateChange(s) => s.source_event_created_at,
+            _ => None,
+        };
+        assert_eq!(carried, Some(created));
+        let frames = Frames::encode(&message);
+        assert_eq!(frames.kind, expected);
+        assert_eq!(frames.source_created_ns, Some(1_800_000_000_123_456_789));
+    }
+}
+
+#[test]
+fn a_snapshot_for_a_subscription_has_no_source_event() {
+    let snapshot = profile(0.05, &["MATCH_RESULT"]).snapshot(
+        "m-1",
+        4,
+        MarketState::Open as i32,
+        &result_market(),
+    );
+    assert_eq!(snapshot.source_event_created_at, None);
+    let message = ServerMessage {
+        payload: Some(server_message::Payload::Snapshot(snapshot)),
+    };
+    assert_eq!(Frames::encode(&message).source_created_ns, None);
+}
+
+#[test]
+fn frames_keep_the_engine_publish_time_of_their_event() {
+    let mut e = event(
+        5,
+        BookEventKind::Delta {
+            state: MarketState::Open as i32,
+            markets: vec![result_market()],
+        },
+    );
+    e.published_at = Some(Timestamp {
+        seconds: 1_800_000_001,
+        nanos: 5,
+    });
+    let frames = Frames::for_event(&profile(0.05, &["MATCH_RESULT"]), &e);
+    assert_eq!(frames.published_ns, Some(1_800_000_001_000_000_005));
+    assert_eq!(frames.kind, FrameKind::Delta);
 }

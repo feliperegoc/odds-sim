@@ -4,6 +4,7 @@ reconnection without losing anything and snapshot requests. Profiles `engine` an
 
 import json
 import time
+import urllib.request
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -18,7 +19,7 @@ from feed_simulator.domain.events import EventType, Side
 from infra_tools import InfraSettings
 from oddsim.v1 import distribution_pb2
 from tests.infra.matches import EVENTS, match_event, start_match
-from tests.infra.test_distribution_api import _converged, _up
+from tests.infra.test_distribution_api import API, _converged, _up
 from tests.infra.test_distribution_auth import Client, _call, _token, clients  # noqa: F401
 
 WS = "ws://localhost:9200/ws"
@@ -174,3 +175,51 @@ def test_no_token_no_socket(compose: list[str]) -> None:
     with pytest.raises(InvalidStatus) as refused:
         connect(WS, open_timeout=5)
     assert refused.value.response.status_code == 401
+
+
+def _latency(format_name: str) -> dict[str, Any]:
+    with urllib.request.urlopen(f"{API}/stats", timeout=3) as response:
+        stats = json.load(response)["latency"]
+    return {"clock_skew": stats["clock_skew"], **stats["event_to_frame_ms"][format_name]}
+
+
+@pytest.mark.parametrize("protocol", [JSON, BINARY])
+def test_streamed_frames_carry_the_event_time_and_the_api_measures_them(
+    settings: InfraSettings, compose: list[str], clients: list[Client], protocol: str  # noqa: F811
+) -> None:
+    """ADR 0011, item 11. The goal is published from the host, whose clock may differ from the
+    API's (ocorrência 15): only the presence of the samples is checked here, never values."""
+    _up(compose)
+    urllib.request.urlopen(urllib.request.Request(f"{API}/stats/reset", method="POST"), timeout=3)
+    match_id, publisher = _match(settings)
+    with _open(_token(clients[0]), protocol) as ws:
+        _send(ws, {"subscribe": {"matchIds": [match_id]}})
+        kind, snapshot = _body(_next(ws))
+        assert kind == "snapshot" and "sourceEventCreatedAt" not in snapshot, "a subscription"
+        _goal(publisher, match_id, 4, (1, 0))
+        got = _collect(ws, match_id, _reopened)
+    streamed = [(k, b) for k, b in got if k in ("stateChange", "snapshot")]
+    assert streamed and all("sourceEventCreatedAt" in b for _, b in streamed), streamed
+    format_name = "binary" if protocol == BINARY else "json"
+    latency = _latency(format_name)
+    measured = sum(latency.get(k, {}).get("count", 0) for k in ("state", "snapshot"))
+    assert measured + latency["clock_skew"] >= len(streamed), latency
+
+
+@pytest.mark.parametrize("url", [WS, "ws://localhost:8000/ws"], ids=["api", "gateway"])
+def test_a_client_close_is_answered(
+    compose: list[str], clients: list[Client], url: str  # noqa: F811
+) -> None:
+    """The server answers the client's close frame: a normal close is not an abnormal 1006."""
+    _up(compose)
+    token = _token(clients[0])
+    # An unbounded queue: the client keeps reading while the snapshots still arrive (a full
+    # queue would stop it reading and stall the server mid-send, which is the client's doing).
+    with connect(url, additional_headers={"Authorization": f"Bearer {token}"}, open_timeout=5,
+                 close_timeout=3, max_queue=None) as ws:  # fmt: skip
+        _send(ws, {"subscribe": {}})
+        ws.recv(timeout=5)
+        ws.close()
+        received = ws.protocol.close_rcvd
+    assert received is not None, "the server dropped the socket without a close frame"
+    assert received.code == 1000

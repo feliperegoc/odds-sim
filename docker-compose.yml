@@ -259,6 +259,7 @@ services:
       API_LOOKBACK_MS: ${API_LOOKBACK_MS:-10000}
       API_SOCKET_NAGLE_DISABLE: ${API_SOCKET_NAGLE_DISABLE:-true}
       API_FETCH_WAIT_MAX_MS: ${API_FETCH_WAIT_MAX_MS:-10}
+      API_OTLP_ENDPOINT: ${API_OTLP_ENDPOINT:-http://otel-lgtm:4318}
       RUST_LOG: ${API_LOG:-info}
     ports: ["${API_HTTP_PORT:-9200}:9200"]
     depends_on:

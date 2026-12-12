@@ -93,7 +93,8 @@ pub enum PriceOutcome {
 pub enum StateOutcome {
     /// New state: send the clients a state change with this API sequence.
     Changed { sequence: u64 },
-    /// Stored, but the match is invalid, so nothing is sent.
+    /// Stored, but nothing is sent: the match is invalid, or the clients already see this
+    /// state (a first OPEN, or "no command" read again; ocorrência 31).
     Stored,
     /// Older than (or the same as) the current state.
     Stale,
@@ -303,16 +304,26 @@ impl LiveBook {
             entry.state_at_ns = at;
             return StateOutcome::Stale;
         }
+        let news = shown_state(state) != shown_state(entry.state);
         entry.state = state;
         entry.state_at_ns = at;
         self.counters.states += 1;
-        if !entry.valid {
+        if !entry.valid || !news {
             return StateOutcome::Stored;
         }
         entry.sequence += 1;
         StateOutcome::Changed {
             sequence: entry.sequence,
         }
+    }
+}
+
+/// The state clients see: a match without any command yet is open (ocorrência 26).
+pub fn shown_state(state: i32) -> i32 {
+    if state == MarketState::Unspecified as i32 {
+        MarketState::Open as i32
+    } else {
+        state
     }
 }
 

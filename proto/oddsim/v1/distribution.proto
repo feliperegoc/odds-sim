@@ -38,6 +38,9 @@ message ClientMatchSnapshot {
   MarketState state = 3;
   // Every selection in the client's catalog.
   repeated ClientSelection selections = 4;
+  // Creation time of the event that caused this snapshot (a repricing in the stream), for
+  // end-to-end latency measurement. Not set on the snapshot answering a subscription.
+  google.protobuf.Timestamp source_event_created_at = 5;
 }
 
 // Changed odds of one match. Only selections that changed are included.
@@ -66,6 +69,9 @@ message MatchStateChange {
   MarketStatusReason reason = 4;
   // Time the state changed at the source (engine or trader).
   google.protobuf.Timestamp changed_at = 5;
+  // Creation time of the event that caused the change (engine transitions only), for
+  // end-to-end latency measurement.
+  google.protobuf.Timestamp source_event_created_at = 6;
 }
 
 // Sent periodically on an idle connection, so both sides can detect a dead socket.

@@ -2,7 +2,8 @@
 //! versioned in `docs/api/openapi.json`): `POST /oauth/token`, `GET /.well-known/jwks.json`,
 //! `GET /fixtures`, `GET /markets` and `GET /clients/{client_id}/config`.
 //!
-//! Operations, not in the public document: `GET /health`, `GET /stats` and
+//! Operations, not in the public document: `GET /health`, `GET /stats` (with the
+//! event-to-frame latency), `POST /stats/reset` (clears the latency histograms) and
 //! `GET /internal/books/{match_id}` (the book of one match in the `odds:book:` layout, to
 //! compare it with the engine's in Valkey).
 
@@ -37,6 +38,7 @@ pub struct AppState {
     pub min_odds: f64,
     pub hub: Arc<crate::ws::ProfileHub>,
     pub heartbeat: std::time::Duration,
+    pub latency: Arc<crate::latency::Latency>,
 }
 
 /// The public REST API, as published in `docs/api/openapi.json`.
@@ -192,6 +194,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/stats", get(stats))
+        .route("/stats/reset", post(reset_stats))
         .route("/oauth/token", post(token))
         .route("/.well-known/jwks.json", get(jwks))
         .route("/fixtures", get(fixtures))
@@ -239,7 +242,13 @@ pub fn stats_value(state: &AppState) -> Value {
             "ignored": c.ignored,
             "states": c.states,
         },
+        "latency": state.latency.report(),
     })
+}
+
+async fn reset_stats(State(state): State<AppState>) -> StatusCode {
+    state.latency.reset();
+    StatusCode::NO_CONTENT
 }
 
 async fn stats(State(state): State<AppState>) -> Json<Value> {
@@ -446,6 +455,8 @@ mod tests {
                 state: MarketState::Suspended as i32,
                 withdrawn: true,
             }],
+            // REST snapshots never carry it, and Protobuf JSON omits it when unset.
+            source_event_created_at: None,
         };
         let mirror = MatchSnapshotJson {
             match_id: "m-1".into(),
