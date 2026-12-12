@@ -109,9 +109,24 @@ def test_matches_through_redpanda_are_priced_in_numbered_deltas(settings: InfraS
     time.sleep(2)  # history is flushed to ClickHouse every second, off the critical path
     any_match = next(iter(ids))
     current = redis.Redis(host=settings.infra_host, port=settings.valkey_port).hgetall(
-        f"odds:price:{any_match}"
+        f"odds:book:{any_match}"
     )
     assert int(current[b"_sequence"]) == len(updates[any_match])
+    assert current[b"_valid"] == b"1"
+    assert current[b"_state"].startswith(b"MARKET_STATE_")
+    # The current book is every selection's latest fair probability and odds (ADR 0011).
+    latest: dict[bytes, tuple[float, float]] = {}
+    for update in updates[any_match]:
+        for price in update.prices:
+            m = price.market
+            line = f"{m.line:g}" if m.line != int(m.line) else str(int(m.line))
+            kind = common_pb2.MarketType.Name(m.market_type).removeprefix("MARKET_TYPE_")
+            field = f"{kind}|{line}|{m.player_id}|{price.selection_id}".encode()
+            latest[field] = (price.probability, price.odds)
+    for field, (probability, odds) in latest.items():
+        stored_probability, stored_odds, _ = current[field].split(b";")
+        assert float(stored_probability) == probability, field
+        assert float(stored_odds) == odds, field
     clickhouse = clickhouse_connect.get_client(
         host=settings.infra_host,
         port=settings.clickhouse_http_port,
@@ -201,13 +216,18 @@ def test_nothing_is_published_while_a_match_is_suspended(settings: InfraSettings
             _event(match_id, seq, EventType.GOAL, Side.HOME, clock, score), time.time_ns()
         )
     publisher.flush(10)
-    held = _consume_updates(settings, mid, {match_id}, wait_s=2).get(match_id, [])
-    assert held == [], "the engine published while the match was suspended"
+    during = _consume_updates(settings, mid, {match_id}, wait_s=2).get(match_id, [])
+    # Only the engine's own SUSPENDED state update (no prices) may go out (ADR 0011, 3b).
+    assert [u.sequence for u in during] == [2]
+    assert during[0].state_change.state == common_pb2.MARKET_STATE_SUSPENDED
+    held = [u for u in during if u.prices]
+    assert held == [], "the engine published odds while the match was suspended"
 
     control.produce(
         CONTROL, key=match_id.encode(), value=_status(match_id, common_pb2.MARKET_STATE_OPEN, 2)
     )
     control.flush(10)
     reopened = _consume_updates(settings, mid, {match_id}, wait_s=2)[match_id]
-    assert len(reopened) == 1
-    assert reopened[0].is_snapshot and reopened[0].sequence == 2
+    assert [u.sequence for u in reopened] == [2, 3, 4]
+    assert reopened[1].is_snapshot, "the reopening snapshot comes before OPEN"
+    assert reopened[2].state_change.state == common_pb2.MARKET_STATE_OPEN

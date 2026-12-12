@@ -42,6 +42,8 @@ jobs:
       # machine (ADR 0009) and amd64 natively here.
       - name: Build the pricing engine (linux/amd64)
         run: docker buildx build --platform linux/amd64 -f services/pricing-engine/Dockerfile .
+      - name: Build the distribution API (linux/amd64)
+        run: docker buildx build --platform linux/amd64 -f services/distribution-api/Dockerfile .
 
   python:
     name: Python (ruff, black, mypy, pytest)
@@ -125,8 +127,8 @@ jobs:
           echo "make up took $(( $(date +%s) - start ))s"
       - name: Train a model for the pricing engine
         run: make history SEASONS=10 && make train
-      - name: Build and start the pricing engine
-        run: make engine-up
+      - name: Build and start the pricing engine and the distribution API
+        run: make api-up
       - run: make test-infra
       - name: Service status and memory
         if: always()

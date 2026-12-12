@@ -1,0 +1,40 @@
+[package]
+name = "distribution-api"
+version = "0.1.0"
+description = "Serves live odds to sportsbooks over REST and WebSocket from an in-memory book (ADR 0011)"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+odds-book = { path = "../../crates/odds-book" }
+odds-proto = { path = "../../crates/odds-proto" }
+pbjson-types = "0.9"
+pricing-core = { path = "../../crates/pricing-core" }
+utoipa = "5"
+anyhow = "1"
+argon2 = "0.5"
+base64 = "0.22"
+bytes = "1"
+ed25519-dalek = { version = "2", features = ["pkcs8", "pem", "rand_core"] }
+jsonwebtoken = "9"
+rand_core = { version = "0.6", features = ["getrandom"] }
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json", "query", "form", "ws"] }
+figment = { version = "0.10", features = ["env"] }
+prost = "0.14"
+rdkafka = { version = "0.40", features = ["tokio"] }
+redis = { version = "1.8", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio-postgres = "0.7"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal", "net"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+[dev-dependencies]
+figment = { version = "0.10", features = ["env", "test"] }
+proptest = "1"

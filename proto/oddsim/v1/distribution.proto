@@ -1,0 +1,140 @@
+syntax = "proto3";
+
+package oddsim.v1;
+
+import "google/protobuf/timestamp.proto";
+import "oddsim/v1/common.proto";
+import "oddsim/v1/market_status.proto";
+
+// Messages of the client WebSocket of the distribution API (ADR 0011). The same messages
+// travel as Protobuf binary frames (subprotocol `oddsim.v1.proto`) or as text frames in the
+// canonical Protobuf JSON mapping (default, subprotocol `oddsim.v1.json`).
+//
+// Every message about a match carries `sequence`: one counter per match, shared by
+// snapshots, odds deltas and state changes, numbered by the API instance. A client that sees
+// a gap sends a SnapshotRequest for that match and discards deltas until the snapshot comes.
+
+// Odds of one selection for one client, after the client's own margin and limits.
+message ClientSelection {
+  // Market the selection belongs to.
+  MarketKey market = 1;
+  // Selection inside the market (e.g. "HOME", "OVER", "YES").
+  string selection_id = 2;
+  // Decimal odds after the client's margin; at least 1.01.
+  double odds = 3;
+  // State of the market.
+  MarketState state = 4;
+  // True when the selection is no longer offered; `odds` is then meaningless.
+  bool withdrawn = 5;
+}
+
+// Everything the client may see for one match, replacing what it had.
+message ClientMatchSnapshot {
+  // Match identifier (UUID).
+  string match_id = 1;
+  // Current sequence of the match; the next delta or state change has sequence + 1.
+  uint64 sequence = 2;
+  // State shared by every market of the match (rule 6 suspends them together).
+  MarketState state = 3;
+  // Every selection in the client's catalog.
+  repeated ClientSelection selections = 4;
+}
+
+// Changed odds of one match. Only selections that changed are included.
+message OddsDelta {
+  // Match identifier (UUID).
+  string match_id = 1;
+  // Sequence of the match, exactly one above the previous message about it.
+  uint64 sequence = 2;
+  // Changed selections.
+  repeated ClientSelection selections = 3;
+  // Event that triggered the repricing, if any.
+  string source_event_id = 4;
+  // Creation time of the triggering event, for end-to-end latency measurement.
+  google.protobuf.Timestamp source_event_created_at = 5;
+}
+
+// New state of every market of one match.
+message MatchStateChange {
+  // Match identifier (UUID).
+  string match_id = 1;
+  // Sequence of the match, exactly one above the previous message about it.
+  uint64 sequence = 2;
+  // New state.
+  MarketState state = 3;
+  // Why the state changed.
+  MarketStatusReason reason = 4;
+  // Time the state changed at the source (engine or trader).
+  google.protobuf.Timestamp changed_at = 5;
+}
+
+// Sent periodically on an idle connection, so both sides can detect a dead socket.
+message Heartbeat {
+  // Server time when the heartbeat was sent.
+  google.protobuf.Timestamp server_time = 1;
+}
+
+// Reason a request was refused or a connection is about to close.
+enum ErrorCode {
+  // Not set.
+  ERROR_CODE_UNSPECIFIED = 0;
+  // The message could not be parsed.
+  ERROR_CODE_BAD_REQUEST = 1;
+  // The match is unknown or outside the client's catalog.
+  ERROR_CODE_UNKNOWN_MATCH = 2;
+  // The access token expired; reconnect with a new one.
+  ERROR_CODE_TOKEN_EXPIRED = 3;
+  // The client did not read fast enough and its queue filled up; reconnect and resubscribe.
+  ERROR_CODE_SLOW_CONSUMER = 4;
+}
+
+// A refused request or the reason for an imminent close.
+message Error {
+  // Machine-readable reason.
+  ErrorCode code = 1;
+  // Human-readable detail.
+  string message = 2;
+  // Match the error refers to, if any.
+  string match_id = 3;
+}
+
+// Every message the server sends.
+message ServerMessage {
+  // Exactly one payload.
+  oneof payload {
+    // Full state of one match.
+    ClientMatchSnapshot snapshot = 1;
+    // Changed odds of one match.
+    OddsDelta delta = 2;
+    // New state of one match.
+    MatchStateChange state_change = 3;
+    // Keep-alive.
+    Heartbeat heartbeat = 4;
+    // Refusal or close reason.
+    Error error = 5;
+  }
+}
+
+// Asks for the matches to follow. The server answers with one snapshot per match and then
+// streams its deltas and state changes. A new Subscribe replaces the previous one.
+message Subscribe {
+  // Matches to follow; empty means every live match in the client's catalog.
+  repeated string match_ids = 1;
+}
+
+// Asks for a fresh snapshot of one followed match, after a gap in its sequence.
+message SnapshotRequest {
+  // Match identifier (UUID).
+  string match_id = 1;
+}
+
+// Every message the client sends.
+message ClientMessage {
+  // Exactly one payload.
+  oneof payload {
+    // Choose the matches to follow.
+    Subscribe subscribe = 1;
+    // Ask for a fresh snapshot.
+    SnapshotRequest snapshot_request = 2;
+  }
+}

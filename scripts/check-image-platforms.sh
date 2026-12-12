@@ -27,6 +27,6 @@ print(" ".join(sorted({m["platform"]["architecture"] for m in manifest.get("mani
   else
     printf "%-50s ok (%s)\n" "$image" "$archs"
   fi
-done < <($COMPOSE --profile obs --profile tools config --images | sort -u)
+done < <($COMPOSE --profile obs --profile tools --profile quant --profile engine --profile api --profile sim config --images | sort -u)
 
 exit "$status"

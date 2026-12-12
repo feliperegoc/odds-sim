@@ -4,6 +4,8 @@
 //! Pure: time and the status sink come in as arguments, so every rule is tested without Kafka.
 //! * a dangerous event (goal, penalty, red card, VAR) suspends the match *before* pricing: the
 //!   suspension is handed to `emit_status` immediately, so its latency excludes pricing;
+//! * every transition is also the next update of the price stream (no prices, `state_change`),
+//!   so prices and states of a match reach consumers in one order (ADR 0011, item 3b);
 //! * a suspended match publishes no prices (rule 5); it reopens only after new prices are
 //!   computed and no hold is left (rule 6), with a snapshot followed by the OPEN command;
 //! * a match's first publication, every reopening and the first one after a restore are
@@ -12,12 +14,12 @@
 use std::collections::HashMap;
 
 use live_control::{Reason, Signal, Transition};
+use odds_proto::Timestamp;
 use odds_proto::v1::{
     EngineCheckpoint, MarketKey, MarketState, MarketStatus, MarketStatusReason, MatchEvent,
     ModelParameters, PriceUpdate, SelectionPrice,
 };
 use pricing_core::{MarketType, PricingConfig};
-use prost_types::Timestamp;
 
 use crate::book::{Applied, BookError, MatchBook, Quote, market_state, signal_of};
 use crate::params::ModelStore;
@@ -56,6 +58,8 @@ pub struct Outcome {
     pub update: Option<PriceUpdate>,
     /// Commands to publish after the update (the reopening).
     pub statuses_after: Vec<MarketStatus>,
+    /// The same transitions as price-stream updates, aligned with `statuses_after`.
+    pub state_updates_after: Vec<PriceUpdate>,
     /// Nanoseconds spent in the pricing core, for the per-stage histogram.
     pub pricing_ns: u64,
     /// The input suspended the match (always traced).
@@ -95,14 +99,17 @@ fn proto_reason(reason: Reason) -> i32 {
     }) as i32
 }
 
-fn status_of(
+/// A transition as published: the command for `markets.control` and the same command as the
+/// next update of the price stream, so prices and states stay in one order (ADR 0011, 3b).
+fn publication(
     book: &mut MatchBook,
     transition: Transition,
     event_id: &str,
+    created_ns: Option<i64>,
     now: i64,
-) -> MarketStatus {
+) -> (MarketStatus, PriceUpdate) {
     book.status_sequence += 1;
-    MarketStatus {
+    let status = MarketStatus {
         match_id: book.match_id.clone(),
         markets: Vec::new(),
         state: market_state(transition.to) as i32,
@@ -111,7 +118,19 @@ fn status_of(
         sequence: book.status_sequence,
         changed_at: Some(timestamp(now)),
         origin: ENGINE_ORIGIN.to_owned(),
-    }
+    };
+    book.sequence += 1;
+    let update = PriceUpdate {
+        match_id: book.match_id.clone(),
+        sequence: book.sequence,
+        is_snapshot: false,
+        prices: Vec::new(),
+        source_event_id: event_id.to_owned(),
+        source_event_created_at: created_ns.map(timestamp),
+        published_at: Some(timestamp(now)),
+        state_change: Some(status.clone()),
+    };
+    (status, update)
 }
 
 impl Engine {
@@ -161,7 +180,7 @@ impl Engine {
         created_ns: Option<i64>,
         partition: i32,
         now_ns: impl Fn() -> i64,
-        mut emit_status: impl FnMut(MarketStatus),
+        mut emit_status: impl FnMut(MarketStatus, PriceUpdate),
     ) -> Outcome {
         self.counters.events += 1;
         let duration = self.match_minutes;
@@ -179,7 +198,9 @@ impl Engine {
             let decision = book.control.on_signal(signal);
             for transition in decision.transitions {
                 suspended |= transition.to == live_control::State::Suspended;
-                emit_status(status_of(book, transition, &event.event_id, now_ns()));
+                let (status, update) =
+                    publication(book, transition, &event.event_id, created_ns, now_ns());
+                emit_status(status, update);
                 self.counters.statuses += 1;
             }
             reprice = decision.reprice && book.started;
@@ -210,7 +231,7 @@ impl Engine {
         &mut self,
         status: &MarketStatus,
         now_ns: impl Fn() -> i64,
-        mut emit_status: impl FnMut(MarketStatus),
+        mut emit_status: impl FnMut(MarketStatus, PriceUpdate),
     ) -> Outcome {
         if status.origin == ENGINE_ORIGIN {
             return Outcome::default();
@@ -230,12 +251,14 @@ impl Engine {
         let mut suspended = false;
         for transition in decision.transitions {
             suspended |= transition.to == live_control::State::Suspended;
-            emit_status(status_of(
+            let (command, update) = publication(
                 book,
                 transition,
                 &status.triggering_event_id,
+                None,
                 now_ns(),
-            ));
+            );
+            emit_status(command, update);
             self.counters.statuses += 1;
         }
         if !decision.reprice || !book.started {
@@ -303,15 +326,16 @@ impl Engine {
         let snapshot = book.needs_snapshot;
         let quotes = book.delta(&markets, self.min_odds_change, snapshot);
         if quotes.is_empty() {
-            let statuses_after = reopening
+            let (statuses_after, state_updates_after) = reopening
                 .map(|t| {
                     self.counters.statuses += 1;
-                    status_of(book, t, source_event_id, now_ns())
+                    publication(book, t, source_event_id, created_ns, now_ns())
                 })
                 .into_iter()
-                .collect();
+                .unzip();
             return Outcome {
                 statuses_after,
+                state_updates_after,
                 pricing_ns,
                 ..Outcome::default()
             };
@@ -331,17 +355,19 @@ impl Engine {
             source_event_id: source_event_id.to_owned(),
             source_event_created_at: created_ns.map(timestamp),
             published_at: Some(timestamp(now_ns())),
+            state_change: None,
         };
-        let statuses_after = reopening
+        let (statuses_after, state_updates_after) = reopening
             .map(|t| {
                 self.counters.statuses += 1;
-                status_of(book, t, source_event_id, now_ns())
+                publication(book, t, source_event_id, created_ns, now_ns())
             })
             .into_iter()
-            .collect();
+            .unzip();
         Outcome {
             update: Some(update),
             statuses_after,
+            state_updates_after,
             pricing_ns,
             suspended: false,
         }

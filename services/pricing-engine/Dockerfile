@@ -10,6 +10,7 @@ COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY proto proto
 COPY crates crates
 COPY services/pricing-engine services/pricing-engine
+COPY services/distribution-api services/distribution-api
 RUN cargo build --release --locked -p pricing-engine \
     && cp "$(find target -type f -name pricing-engine -perm -u+x | grep /release/ | head -n1)" /pricing-engine
 

@@ -48,7 +48,7 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 | [Motor de preço](services/pricing-engine) | Rust · tokio · rdkafka | Recalcula probabilidades e odds a cada evento, aplica a margem e publica só o que mudou, com sequência por partida. Meta p99 < 2 ms. | 4 | ✅ pronto |
 | [Valkey](docker-compose.yml) | protocolo Redis | Preço atual em memória, para a API e o console lerem em microssegundos. | 4 | ✅ pronto |
 | [Ao vivo e suspensão](crates/live-control) | Rust · crate no motor | Máquina de estados dos mercados. Gol, pênalti, vermelho e VAR suspendem a partida antes de qualquer cálculo; pênalti, VAR e trader seguram a reabertura até acabarem. O estado é salvo a cada segundo e volta do Redpanda se o motor cair. | 5 | ✅ pronto |
-| [API de distribuição](services/distribution-api) | Rust axum · Envoy | Entrega snapshot e deltas numerados por WebSocket, com margem, limites e catálogo de cada sportsbook. | 6 | 🛠️ em construção |
+| [API de distribuição](services/distribution-api) | Rust axum · Envoy | Mantém em memória o livro de todas as partidas, lido do Redpanda e iniciado sem lacunas a partir do Valkey; entrega snapshot e deltas numerados por WebSocket, com margem, limites e catálogo de cada sportsbook. O Envoy na frente confere o token e limita a taxa de cada cliente. | 6 | 🛠️ em construção |
 | [Sportsbooks](tests/load) | clientes k6 | Clientes falsos que recebem as odds e mandam apostas, em milhares de conexões simultâneas. | 6 | 🛠️ em construção |
 | [Risco e liquidação](services/risk-settlement) | exposição · CLV · ledger | Aceita ou recusa apostas, controla a exposição por seleção e liquida no fim do jogo. | 7 | ⏳ planejado |
 | [PostgreSQL](migrations/postgres) | clientes · apostas · ledger | Cadastro e ledger imutável de partidas dobradas, que sempre soma zero. | 7 | 🧱 infra pronta |
@@ -69,8 +69,10 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 | Redpanda → Data lake | histórico | Parquet no S3 | controle, dados e telemetria | ✅ pronto |
 | Data lake → Modelos | treino | Dagster | controle, dados e telemetria | ✅ pronto |
 | Modelos → Motor de preço | parâmetros | JSON versionado · Valkey + tópico | controle, dados e telemetria | ✅ pronto |
-| Motor de preço → Valkey | preço atual | Redis | odd | ✅ pronto |
-| Motor de preço → API de distribuição | PriceUpdate (deltas) | tópico prices.updates | odd | 🛠️ em construção |
+| Motor de preço → Valkey | livro atual | odds:book (fora do caminho crítico) | odd | ✅ pronto |
+| Valkey → API de distribuição | livro na partida | carga + reconciliação | controle, dados e telemetria | 🛠️ em construção |
+| Redpanda → API de distribuição | MatchEvent | tópico match.events (partidas) | evento | 🛠️ em construção |
+| Motor de preço → API de distribuição | PriceUpdate (deltas e estados) | tópico prices.updates | odd | 🛠️ em construção |
 | Motor de preço → ClickHouse | histórico em lote | inserção assíncrona | odd | ✅ pronto |
 | API de distribuição → Sportsbooks | snapshot + deltas | WebSocket | odd | 🛠️ em construção |
 | Sportsbooks → API de distribuição | aposta | REST | aposta | 🛠️ em construção |
@@ -90,7 +92,7 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 
 1. **Gerador de partidas → Redpanda:** O gerador publica o lance com o header x-created-at-ns.
 2. **Redpanda → Motor de preço:** O motor consome o evento da partida, na ordem.
-3. **Motor de preço → Valkey:** O preço atual vai para a memória.
+3. **Motor de preço → Valkey:** O livro atual vai para o Valkey, fora do caminho crítico.
 4. **Motor de preço → API de distribuição:** Só as odds que mudaram saem, com sequência crescente. _(em construção, Fase 6)_
 5. **API de distribuição → Sportsbooks:** Cada sportsbook recebe o delta com a sua margem. _(em construção, Fase 6)_
 

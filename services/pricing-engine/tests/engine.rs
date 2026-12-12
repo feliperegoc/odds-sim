@@ -91,7 +91,7 @@ fn clock() -> i64 {
 /// Runs one event and returns (statuses emitted before pricing, outcome).
 fn step(engine: &mut Engine, e: &MatchEvent) -> (Vec<MarketStatus>, Outcome) {
     let mut before = Vec::new();
-    let out = engine.handle_event(e, Some(clock() - 500_000), 0, clock, |s| before.push(s));
+    let out = engine.handle_event(e, Some(clock() - 500_000), 0, clock, |s, _| before.push(s));
     (before, out)
 }
 
@@ -151,7 +151,10 @@ fn a_goal_suspends_before_pricing_and_reopens_after_a_snapshot() {
     assert_eq!(before[0].reason, MarketStatusReason::Goal as i32);
     assert_eq!(before[0].origin, ENGINE_ORIGIN);
     let update = out.update.expect("repriced snapshot");
-    assert!(update.is_snapshot && update.sequence == 2);
+    assert!(
+        update.is_snapshot && update.sequence == 3,
+        "seq 2 is the SUSPENDED state update"
+    );
     assert_eq!(states(&out.statuses_after), vec![MarketState::Open]);
     assert_eq!(
         out.statuses_after[0].reason,
@@ -222,7 +225,7 @@ fn a_trader_suspension_is_honoured_and_our_own_commands_are_ignored() {
     engine.handle_status(
         &command(MarketState::Suspended, ENGINE_ORIGIN),
         clock,
-        |s| emitted.push(s),
+        |s, _| emitted.push(s),
     );
     assert!(
         emitted.is_empty(),
@@ -231,7 +234,7 @@ fn a_trader_suspension_is_honoured_and_our_own_commands_are_ignored() {
     engine.handle_status(
         &command(MarketState::Suspended, "trading-console"),
         clock,
-        |s| emitted.push(s),
+        |s, _| emitted.push(s),
     );
     assert_eq!(states(&emitted), vec![MarketState::Suspended]);
     let (_, goal) = step(
@@ -245,7 +248,7 @@ fn a_trader_suspension_is_honoured_and_our_own_commands_are_ignored() {
     let out = engine.handle_status(
         &command(MarketState::Open, "trading-console"),
         clock,
-        |_| {},
+        |_, _| {},
     );
     assert!(out.update.unwrap().is_snapshot);
     assert_eq!(states(&out.statuses_after), vec![MarketState::Open]);
@@ -308,7 +311,7 @@ fn a_restored_engine_resumes_with_a_snapshot_and_keeps_holds() {
     first.handle_status(
         &command(MarketState::Suspended, "trading-console"),
         clock,
-        |_| {},
+        |_, _| {},
     );
     let checkpoint = first.checkpoint(0, 42, clock());
     assert_eq!(checkpoint.next_offset, 42);
@@ -331,7 +334,7 @@ fn a_restored_engine_resumes_with_a_snapshot_and_keeps_holds() {
     let out = second.handle_status(
         &command(MarketState::Open, "trading-console"),
         clock,
-        |_| {},
+        |_, _| {},
     );
     let update = out.update.unwrap();
     assert!(update.is_snapshot);
@@ -391,6 +394,7 @@ proptest! {
         let mut score = (0u32, 0u32);
         for (n, input) in plan.into_iter().enumerate() {
             let mut before = Vec::new();
+            let mut state_updates = Vec::new();
             let out = match input {
                 Input::Event(kind, home) => {
                     if kind == MatchEventType::Goal {
@@ -398,11 +402,11 @@ proptest! {
                     }
                     let team = if home { Team::Home } else { Team::Away };
                     let e = event(n as u64 + 10, kind, team, (60 * (n as u32 + 1)).min(5_399), score);
-                    engine.handle_event(&e, None, 0, clock, |s| before.push(s))
+                    engine.handle_event(&e, None, 0, clock, |s, u| { before.push(s); state_updates.push(u) })
                 }
                 Input::Trader(suspend) => {
                     let target = if suspend { MarketState::Suspended } else { MarketState::Open };
-                    engine.handle_status(&command(target, "trading-console"), clock, |s| before.push(s))
+                    engine.handle_status(&command(target, "trading-console"), clock, |s, u| { before.push(s); state_updates.push(u) })
                 }
             };
             for command in before.iter().chain(out.statuses_after.iter()) {
@@ -412,12 +416,22 @@ proptest! {
                 status_seq = command.sequence;
                 state = to;
             }
-            if let Some(update) = out.update {
+            // One ordered price stream: state updates before pricing, the update, the reopening.
+            let reopened = !out.statuses_after.is_empty();
+            let stream = state_updates
+                .iter()
+                .chain(out.update.iter())
+                .chain(out.state_updates_after.iter());
+            for update in stream {
                 prop_assert_eq!(update.sequence, price_seq + 1);
                 price_seq = update.sequence;
-                let reopened = !out.statuses_after.is_empty();
-                prop_assert!(state == MarketState::Open || reopened, "price published while suspended");
+                if update.state_change.is_some() {
+                    prop_assert!(update.prices.is_empty(), "a state update carries no prices");
+                } else {
+                    prop_assert!(state == MarketState::Open || reopened, "price published while suspended");
+                }
             }
+            prop_assert_eq!(out.statuses_after.len(), out.state_updates_after.len());
         }
     }
 }
@@ -444,8 +458,8 @@ fn the_reopening_is_stamped_after_the_repriced_snapshot() {
     kick_off(&mut engine);
     let goal = event(4, MatchEventType::Goal, Team::Home, 600, (1, 0));
     let mut before = Vec::new();
-    let out = engine.handle_event(&goal, None, 0, advancing, |s| before.push(s));
-    let stamp = |t: &prost_types::Timestamp| t.seconds * 1_000_000_000 + i64::from(t.nanos);
+    let out = engine.handle_event(&goal, None, 0, advancing, |s, _| before.push(s));
+    let stamp = |t: &odds_proto::Timestamp| t.seconds * 1_000_000_000 + i64::from(t.nanos);
     let suspended = stamp(before[0].changed_at.as_ref().unwrap());
     let repriced = stamp(out.update.as_ref().unwrap().published_at.as_ref().unwrap());
     let reopened = stamp(out.statuses_after[0].changed_at.as_ref().unwrap());
@@ -473,7 +487,7 @@ fn only_partitions_that_changed_need_a_checkpoint() {
     engine.handle_status(
         &command(MarketState::Suspended, "trading-console"),
         clock,
-        |_| {},
+        |_, _| {},
     );
     assert!(
         engine.take_dirty(0),
@@ -508,4 +522,30 @@ fn restored_matches_count_as_seen_at_restore_time() {
     second.restore(&checkpoint, clock() + 10 * hour);
     assert_eq!(second.evict_idle(clock() + 11 * hour, 2 * hour), 0);
     assert_eq!(second.evict_idle(clock() + 13 * hour, 2 * hour), 1);
+}
+
+#[test]
+fn every_transition_also_enters_the_price_stream_in_order() {
+    let mut engine = engine();
+    assert_eq!(kick_off(&mut engine).sequence, 1);
+    let mut before = Vec::new();
+    let goal = event(4, MatchEventType::Goal, Team::Home, 600, (1, 0));
+    let out = engine.handle_event(&goal, Some(clock() - 500_000), 0, clock, |s, u| {
+        before.push((s, u))
+    });
+    let (suspend, suspend_update) = &before[0];
+    assert_eq!(suspend.state, MarketState::Suspended as i32);
+    assert_eq!(suspend_update.sequence, 2);
+    assert!(suspend_update.prices.is_empty() && !suspend_update.is_snapshot);
+    assert_eq!(suspend_update.state_change.as_ref(), Some(suspend));
+    assert_eq!(suspend_update.source_event_id, goal.event_id);
+    assert!(
+        suspend_update.source_event_created_at.is_some(),
+        "for event-to-client latency"
+    );
+    assert_eq!(out.update.as_ref().unwrap().sequence, 3);
+    let reopen = &out.state_updates_after[0];
+    assert_eq!(reopen.sequence, 4);
+    assert_eq!(reopen.state_change.as_ref(), Some(&out.statuses_after[0]));
+    assert_eq!(engine.book(MATCH).unwrap().sequence, 4);
 }

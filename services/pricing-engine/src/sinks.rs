@@ -1,19 +1,25 @@
-//! Off the critical path: current prices to Valkey, history to ClickHouse in batches.
+//! Off the critical path: the current book to Valkey, history to ClickHouse in batches.
 //!
 //! The pricing thread hands updates over with `try_send` on a bounded channel: when the
-//! channel is full the update is dropped and counted, never waited for.
+//! channel is full the update is dropped and counted, never waited for. The Valkey task keeps
+//! its own copy of every book (`valkey_book`), so a dropped update shows up as `_valid = 0`
+//! instead of a silently stale book.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use odds_proto::v1::{MarketType, PriceUpdate};
-use prost_types::Timestamp;
+use odds_proto::Timestamp;
+use odds_proto::v1::{MarketStatus, MarketType, PriceUpdate};
 use time::OffsetDateTime;
 use time::macros::format_description;
 use tokio::sync::mpsc;
 
 use crate::config::EngineConfig;
+use crate::valkey_book::{BookCache, MatchWrite};
+
+/// A Valkey key lives this long after its last write; live matches rewrite it constantly.
+const BOOK_KEY_TTL_S: i64 = 86_400;
 
 #[derive(Debug, Default)]
 pub struct SinkCounters {
@@ -24,9 +30,16 @@ pub struct SinkCounters {
     pub history_errors: AtomicU64,
 }
 
+/// What the Valkey task receives.
+#[derive(Debug)]
+pub enum BookItem {
+    Price(Arc<PriceUpdate>),
+    Status(Arc<MarketStatus>),
+}
+
 #[derive(Clone)]
 pub struct SinkHandle {
-    valkey: mpsc::Sender<Arc<PriceUpdate>>,
+    valkey: mpsc::Sender<BookItem>,
     history: mpsc::Sender<Arc<PriceUpdate>>,
     pub counters: Arc<SinkCounters>,
 }
@@ -34,10 +47,22 @@ pub struct SinkHandle {
 impl SinkHandle {
     /// Never blocks: a full queue drops the update and counts it.
     pub fn offer(&self, update: Arc<PriceUpdate>) {
-        for tx in [&self.valkey, &self.history] {
-            if tx.try_send(Arc::clone(&update)).is_err() {
-                self.counters.dropped.fetch_add(1, Ordering::Relaxed);
-            }
+        if self
+            .valkey
+            .try_send(BookItem::Price(Arc::clone(&update)))
+            .is_err()
+        {
+            self.counters.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+        if self.history.try_send(update).is_err() {
+            self.counters.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Never blocks: a market state command for the book in Valkey.
+    pub fn offer_status(&self, status: Arc<MarketStatus>) {
+        if self.valkey.try_send(BookItem::Status(status)).is_err() {
+            self.counters.dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
 }
@@ -102,8 +127,12 @@ pub fn spawn(config: &EngineConfig) -> SinkHandle {
     let counters = Arc::new(SinkCounters::default());
     let (valkey_tx, valkey_rx) = mpsc::channel(config.sink_queue);
     let (history_tx, history_rx) = mpsc::channel(config.sink_queue);
+    let idle_ttl_ns = i64::try_from(config.idle_match_ttl_s)
+        .unwrap_or(i64::MAX / 1_000_000_000)
+        .saturating_mul(1_000_000_000);
     tokio::spawn(valkey_writer(
         config.valkey_url.clone(),
+        idle_ttl_ns,
         valkey_rx,
         Arc::clone(&counters),
     ));
@@ -119,9 +148,40 @@ pub fn spawn(config: &EngineConfig) -> SinkHandle {
     }
 }
 
+fn wall_ns() -> i64 {
+    let now = OffsetDateTime::now_utc().unix_timestamp_nanos();
+    i64::try_from(now).unwrap_or(i64::MAX)
+}
+
+fn apply(cache: &mut BookCache, item: &BookItem, now_ns: i64) {
+    match item {
+        BookItem::Price(update) => cache.apply_price(update, now_ns),
+        BookItem::Status(status) => cache.apply_status(status, now_ns),
+    }
+}
+
+async fn write_books(
+    conn: &mut redis::aio::MultiplexedConnection,
+    writes: &[MatchWrite],
+) -> redis::RedisResult<()> {
+    let mut pipe = redis::pipe();
+    for write in writes {
+        // One MULTI/EXEC per match: readers never see a half-written book.
+        pipe.cmd("MULTI").ignore();
+        if write.replace {
+            pipe.del(&write.key).ignore();
+        }
+        pipe.hset_multiple(&write.key, &write.fields).ignore();
+        pipe.expire(&write.key, BOOK_KEY_TTL_S).ignore();
+        pipe.cmd("EXEC").ignore();
+    }
+    pipe.query_async::<()>(conn).await
+}
+
 async fn valkey_writer(
     url: String,
-    mut rx: mpsc::Receiver<Arc<PriceUpdate>>,
+    idle_ttl_ns: i64,
+    mut rx: mpsc::Receiver<BookItem>,
     counters: Arc<SinkCounters>,
 ) {
     let client = match redis::Client::open(url) {
@@ -131,46 +191,43 @@ async fn valkey_writer(
             return;
         }
     };
+    let mut cache = BookCache::default();
     let mut conn: Option<redis::aio::MultiplexedConnection> = None;
-    while let Some(update) = rx.recv().await {
+    let mut last_eviction_ns = wall_ns();
+    while let Some(item) = rx.recv().await {
+        let now = wall_ns();
+        apply(&mut cache, &item, now);
+        // Drain whatever queued up meanwhile: one round trip for the whole batch.
+        while let Ok(item) = rx.try_recv() {
+            apply(&mut cache, &item, now);
+        }
+        if now - last_eviction_ns > 60_000_000_000 {
+            cache.evict_idle(now, idle_ttl_ns);
+            last_eviction_ns = now;
+        }
         if conn.is_none() {
             conn = client.get_multiplexed_async_connection().await.ok();
         }
+        let writes = cache.take_writes();
+        if writes.is_empty() {
+            continue;
+        }
         let Some(c) = conn.as_mut() else {
             counters.valkey_errors.fetch_add(1, Ordering::Relaxed);
+            cache.mark_all_for_rewrite();
             continue;
         };
-        let key = format!("odds:price:{}", update.match_id);
-        let fields: Vec<(String, String)> = update
-            .prices
-            .iter()
-            .filter_map(|p| {
-                let m = p.market.as_ref()?;
-                let field = format!(
-                    "{}|{}|{}|{}",
-                    market_name(m.market_type),
-                    m.line,
-                    m.player_id,
-                    p.selection_id
-                );
-                let value = if p.withdrawn {
-                    "withdrawn".to_owned()
-                } else {
-                    format!("{:.4}", p.odds)
-                };
-                Some((field, value))
-            })
-            .collect();
-        let mut pipe = redis::pipe();
-        pipe.hset_multiple(&key, &fields).ignore();
-        pipe.hset(&key, "_sequence", update.sequence).ignore();
-        match pipe.query_async::<()>(c).await {
+        match write_books(c, &writes).await {
             Ok(()) => {
-                counters.valkey_writes.fetch_add(1, Ordering::Relaxed);
+                counters
+                    .valkey_writes
+                    .fetch_add(writes.len() as u64, Ordering::Relaxed);
+                cache.forget_finished();
             }
             Err(error) => {
                 counters.valkey_errors.fetch_add(1, Ordering::Relaxed);
-                tracing::warn!(%error, "valkey write failed");
+                tracing::warn!(%error, "valkey write failed; every book will be rewritten");
+                cache.mark_all_for_rewrite();
                 conn = None;
             }
         }
@@ -271,6 +328,7 @@ mod tests {
                 nanos: 123_456_000,
             }),
             published_at: None,
+            state_change: None,
         };
         let row: serde_json::Value = serde_json::from_str(&history_rows(&update)[0]).unwrap();
         assert_eq!(row["market_type"], "TOTAL_GOALS");

@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 live-control = { path = "../../crates/live-control" }
+odds-book = { path = "../../crates/odds-book" }
 odds-proto = { path = "../../crates/odds-proto" }
 pricing-core = { path = "../../crates/pricing-core" }
 anyhow = "1"
@@ -21,7 +22,6 @@ opentelemetry = { version = "0.33", features = ["metrics", "trace"] }
 opentelemetry-otlp = { version = "0.33", default-features = false, features = ["metrics", "trace", "http-proto", "reqwest-blocking-client"] }
 opentelemetry_sdk = { version = "0.33", features = ["metrics", "trace", "rt-tokio"] }
 prost = "0.14"
-prost-types = "0.14"
 rdkafka = { version = "0.40", features = ["tokio"] }
 redis = { version = "1.8", default-features = false, features = ["tokio-comp", "aio"] }
 reqwest = { version = "0.13", default-features = false }
