@@ -12,7 +12,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::Context as _;
-use odds_proto::v1::{EngineCheckpoint, MarketState, MarketStatus, MatchEvent, ModelParameters};
+use odds_proto::v1::{
+    EngineCheckpoint, MarketState, MarketStatus, MatchEvent, ModelParameters, PriceUpdate,
+};
 use prost::Message as _;
 use rdkafka::config::ClientConfig;
 use rdkafka::consumer::{BaseConsumer, Consumer};
@@ -292,8 +294,10 @@ pub fn run(
                                     received.created_ns,
                                     message.partition(),
                                     now_ns,
-                                    |s| {
-                                        send_status(&producer, config, sinks, &s, received, true);
+                                    |s, u| {
+                                        send_status(
+                                            &producer, config, sinks, &s, u, received, true,
+                                        );
                                         suspended_at.set(Some(now_ns()));
                                     },
                                 );
@@ -317,8 +321,8 @@ pub fn run(
                                     decoded_ns: now_ns(),
                                     ..received
                                 };
-                                let out = engine.handle_status(&command, now_ns, |s| {
-                                    send_status(&producer, config, sinks, &s, received, false);
+                                let out = engine.handle_status(&command, now_ns, |s, u| {
+                                    send_status(&producer, config, sinks, &s, u, received, false);
                                 });
                                 Some((out, received))
                             }
@@ -391,11 +395,14 @@ pub fn run(
     Ok(())
 }
 
+/// Publishes a transition: the command on `markets.control` (first: it is what the suspension
+/// latency measures) and the same transition as the next update of `prices.updates`.
 fn send_status(
     producer: &EngineProducer,
     config: &EngineConfig,
     sinks: &SinkHandle,
     command: &MarketStatus,
+    update: PriceUpdate,
     received: Received,
     from_event: bool,
 ) {
@@ -413,8 +420,17 @@ fn send_status(
         &command.encode_to_vec(),
         stages,
     );
-    // After the send, so the book in Valkey never delays a suspension.
+    send(
+        producer,
+        &config.prices_topic,
+        &update.match_id,
+        &update.encode_to_vec(),
+        received.stages(Delivery::Other, now_ns(), false),
+    );
+    // After the sends, so the book in Valkey never delays a suspension. The state update
+    // goes to the sinks too: Valkey must see every sequence of the price stream.
     sinks.offer_status(Arc::new(command.clone()));
+    sinks.offer(Arc::new(update));
 }
 
 /// Publishes the price update and then the reopening commands. Returns 1 if an update went out.
@@ -457,8 +473,8 @@ fn publish_outcome(
         sinks.offer(Arc::new(update));
         sent = 1;
     }
-    for command in &out.statuses_after {
-        send_status(producer, config, sinks, command, received, false);
+    for (command, update) in out.statuses_after.iter().zip(out.state_updates_after) {
+        send_status(producer, config, sinks, command, update, received, false);
     }
     sent
 }

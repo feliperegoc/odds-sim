@@ -191,6 +191,8 @@ def check(events: list[MatchEvent], forced_id: str, updates: list, commands: lis
             windows.append((opened_at, ns(command.changed_at)))
             opened_at = None
     for update in updates:
+        if update.HasField("state_change"):
+            continue  # an engine state transition in the price stream, no prices (ADR 0011, 3b)
         at = ns(update.published_at)
         # the reopening snapshot is stamped just before its OPEN command, inside the window
         inside = [w for w in windows if w[0] < at < w[1]]
@@ -259,8 +261,11 @@ def main() -> int:
     goals = sum(1 for e in events if e.type == EventType.GOAL)
     ours = [c for c in commands if c.origin == "pricing-engine"]
     print(f"placar final {final.home_score}-{final.away_score} ({final.type.value}), {goals} gols")
-    print(f"{len(updates)} atualizações de preço, {len(ours)} comandos de mercado: "
-          + " ".join(STATE_NAMES[c.state] for c in ours))  # fmt: skip
+    prices = sum(1 for u in updates if not u.HasField("state_change"))
+    states = " ".join(STATE_NAMES[c.state] for c in ours)
+    extra = len(updates) - prices
+    print(f"{prices} atualizações de preço (+{extra} de estado), {len(ours)} comandos:")
+    print(f"  {states}")
     timeline(forced_id, events, updates, commands)
     latency = engine_stats(args.engine)["latency"]["event_to_suspend_ms"]
     print(f"\nmotor (desde o último reset): evento→SUSPENSO n={latency['count']} "

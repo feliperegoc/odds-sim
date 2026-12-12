@@ -97,12 +97,17 @@ def test_goal_suspends_reprices_and_reopens(settings: InfraSettings, compose: li
         (common_pb2.MARKET_STATE_OPEN, market_status_pb2.MARKET_STATUS_REASON_REPRICED),
     ]
     assert [c.sequence for c in ours] == [1, 2]
-    assert [u.sequence for u in updates] == [1, 2] and updates[1].is_snapshot
+    # One ordered stream (ADR 0011, 3b): snapshot, SUSPENDED, repriced snapshot, OPEN.
+    assert [u.sequence for u in updates] == [1, 2, 3, 4]
+    assert updates[1].state_change.state == common_pb2.MARKET_STATE_SUSPENDED
+    assert not updates[1].prices and updates[2].is_snapshot
+    assert updates[3].state_change.state == common_pb2.MARKET_STATE_OPEN
+    assert [u.state_change for u in (updates[1], updates[3])] == ours
     suspended_at = ours[0].changed_at.ToNanoseconds()
-    repriced_at = updates[1].published_at.ToNanoseconds()
+    repriced_at = updates[2].published_at.ToNanoseconds()
     reopened_at = ours[1].changed_at.ToNanoseconds()
     assert suspended_at <= repriced_at <= reopened_at, "suspend → reprice → reopen order"
-    assert _home_odds(updates[1]) < _home_odds(updates[0])
+    assert _home_odds(updates[2]) < _home_odds(updates[0])
 
 
 def test_engine_recovers_its_state_after_being_killed(
@@ -122,7 +127,8 @@ def test_engine_recovers_its_state_after_being_killed(
     trader_command(settings, match_id, common_pb2.MARKET_STATE_SUSPENDED)
     _wait_for_checkpointed_trader_hold(settings, checkpoints0, match_id)
     before = _read(settings, PRICES, prices0, match_id, price_update_pb2.PriceUpdate, 1)
-    last_sequence = before[-1].sequence
+    last_sequence = before[-1].sequence  # the SUSPENDED state update of the trader's hold
+    last_prices = [u for u in before if u.prices][-1]
 
     run_compose(compose, "--profile", "engine", "kill", "pricing-engine")  # SIGKILL: no shutdown
     publisher.publish(
@@ -138,8 +144,8 @@ def test_engine_recovers_its_state_after_being_killed(
     assert held == [], "the trader's suspension must survive the restart"
     trader_command(settings, match_id, common_pb2.MARKET_STATE_OPEN)
     reopened = _read(settings, PRICES, mid, match_id, price_update_pb2.PriceUpdate, 3)
-    assert len(reopened) == 1
-    snapshot = reopened[0]
-    assert snapshot.is_snapshot and snapshot.sequence == last_sequence + 1
+    assert [u.sequence for u in reopened] == [last_sequence + 1, last_sequence + 2]
+    snapshot, opened = reopened
+    assert snapshot.is_snapshot and opened.state_change.state == common_pb2.MARKET_STATE_OPEN
     # The goal published while the engine was down was replayed: 2-0 makes home far likelier.
-    assert _home_odds(snapshot) < _home_odds(before[-1])
+    assert _home_odds(snapshot) < _home_odds(last_prices)

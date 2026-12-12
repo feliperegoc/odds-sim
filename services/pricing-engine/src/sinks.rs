@@ -328,6 +328,7 @@ mod tests {
                 nanos: 123_456_000,
             }),
             published_at: None,
+            state_change: None,
         };
         let row: serde_json::Value = serde_json::from_str(&history_rows(&update)[0]).unwrap();
         assert_eq!(row["market_type"], "TOTAL_GOALS");
