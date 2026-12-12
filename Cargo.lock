@@ -416,6 +416,8 @@ dependencies = [
  "figment",
  "odds-book",
  "odds-proto",
+ "pricing-core",
+ "proptest",
  "prost",
  "rdkafka",
  "redis",

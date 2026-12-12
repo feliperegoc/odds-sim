@@ -5,3 +5,4 @@ pub mod config;
 pub mod feed;
 pub mod fixtures;
 pub mod http;
+pub mod margin;
