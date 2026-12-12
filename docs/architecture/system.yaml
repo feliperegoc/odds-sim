@@ -199,7 +199,13 @@ links:
       message: MatchEvent,
       via: tópico match.events (partidas),
     }
-  - { from: engine, to: api, kind: odds, message: PriceUpdate (deltas), via: tópico prices.updates }
+  - {
+      from: engine,
+      to: api,
+      kind: odds,
+      message: PriceUpdate (deltas e estados),
+      via: tópico prices.updates,
+    }
   - {
       from: engine,
       to: clickhouse,
