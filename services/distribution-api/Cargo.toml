@@ -12,11 +12,13 @@ workspace = true
 [dependencies]
 odds-book = { path = "../../crates/odds-book" }
 odds-proto = { path = "../../crates/odds-proto" }
+pbjson-types = "0.9"
 pricing-core = { path = "../../crates/pricing-core" }
 utoipa = "5"
 anyhow = "1"
 argon2 = "0.5"
 base64 = "0.22"
+bytes = "1"
 ed25519-dalek = { version = "2", features = ["pkcs8", "pem", "rand_core"] }
 jsonwebtoken = "9"
 rand_core = { version = "0.6", features = ["getrandom"] }

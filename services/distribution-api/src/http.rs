@@ -18,8 +18,6 @@ use axum::routing::{get, post};
 use axum::{Form, Json, Router};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use odds_book::live::LiveMatch;
-use odds_proto::v1::{ClientMatchSnapshot, ClientSelection, MarketState};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::OpenApi;
@@ -28,7 +26,7 @@ use crate::auth::{AccessToken, Claims, TokenIssuer, verify_secret};
 use crate::clients::{ClientConfig, ClientStore};
 use crate::feed::{Books, FeedStatus};
 use crate::fixtures::{Fixture, FixtureStatus};
-use crate::margin::{ClientMargin, group_by_market, price_market};
+use crate::hub::Profile;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -406,64 +404,25 @@ async fn markets(
             .get(&query.match_id)
             .filter(|m| m.valid)
             .ok_or(StatusCode::NOT_FOUND)?;
-        client_snapshot(&query.match_id, live, &client.config, state.min_odds)
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        let selections: Vec<_> = live.selections.values().cloned().collect();
+        Profile::new(&client.config, state.min_odds).snapshot(
+            &query.match_id,
+            live.sequence,
+            live.state,
+            &selections,
+        )
     };
     serde_json::to_value(&snapshot)
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
-/// State shown to clients: a match without any command yet is open (ocorrência 26).
-pub fn client_state(state: i32) -> i32 {
-    if state == MarketState::Unspecified as i32 {
-        MarketState::Open as i32
-    } else {
-        state
-    }
-}
-
-/// The match as one client sees it.
-pub fn client_snapshot(
-    match_id: &str,
-    live: &LiveMatch,
-    client: &ClientConfig,
-    min_odds: f64,
-) -> Result<ClientMatchSnapshot, pricing_core::PricingError> {
-    let state = client_state(live.state);
-    let margin = ClientMargin::new(client.margin, client.method(), min_odds);
-    let offered = live.selections.values().filter(|s| {
-        s.market.as_ref().is_some_and(|m| {
-            client.offers(
-                odds_proto::v1::MarketType::try_from(m.market_type).map_or("", |t| t.as_str_name()),
-            )
-        })
-    });
-    let mut selections = Vec::new();
-    for market in group_by_market(offered) {
-        let quotes = price_market(&market, &margin)?;
-        for (selection, quote) in market.iter().zip(quotes) {
-            selections.push(ClientSelection {
-                market: selection.market.clone(),
-                selection_id: selection.selection_id.clone(),
-                odds: if quote.withdrawn { 0.0 } else { quote.odds },
-                state,
-                withdrawn: quote.withdrawn,
-            });
-        }
-    }
-    Ok(ClientMatchSnapshot {
-        match_id: match_id.to_owned(),
-        sequence: live.sequence,
-        state,
-        selections,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use odds_proto::v1::{MarketKey, MarketType};
+    use odds_proto::v1::{
+        ClientMatchSnapshot, ClientSelection, MarketKey, MarketState, MarketType,
+    };
 
     /// The documented schema of `GET /markets` must stay the real serialization.
     #[test]
@@ -505,18 +464,6 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&real).unwrap(),
             serde_json::to_value(&mirror).unwrap()
-        );
-    }
-
-    #[test]
-    fn a_match_without_commands_is_shown_open() {
-        assert_eq!(
-            client_state(MarketState::Unspecified as i32),
-            MarketState::Open as i32
-        );
-        assert_eq!(
-            client_state(MarketState::Suspended as i32),
-            MarketState::Suspended as i32
         );
     }
 
