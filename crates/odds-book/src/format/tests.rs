@@ -143,3 +143,17 @@ proptest! {
         prop_assert_eq!(decoded, original);
     }
 }
+
+#[test]
+fn the_last_write_comes_from_the_time_left_on_the_key() {
+    let now = 1_800_000_000_000_000_000;
+    let hour_ms = 3_600_000;
+    // Written one hour ago: 23 h left of the 24 h TTL.
+    assert_eq!(
+        last_write_ns(now, KEY_TTL_S * 1_000 - hour_ms),
+        Some(now - hour_ms * 1_000_000)
+    );
+    assert_eq!(last_write_ns(now, KEY_TTL_S * 1_000), Some(now));
+    assert_eq!(last_write_ns(now, -1), None, "no expiry: unknown");
+    assert_eq!(last_write_ns(now, -2), None, "key gone");
+}

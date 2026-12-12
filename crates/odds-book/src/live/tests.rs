@@ -607,3 +607,55 @@ proptest! {
         }
     }
 }
+
+const S: i64 = 1_000_000_000;
+
+fn at(ns: i64) -> Timestamp {
+    Timestamp {
+        seconds: ns / S,
+        nanos: (ns % S) as i32,
+    }
+}
+
+#[test]
+fn matches_without_messages_for_the_ttl_are_dropped() {
+    let mut book = LiveBook::default();
+    let t = 1_700_000_000 * S;
+    let mut quiet = full(1, 0.2);
+    quiet.published_at = Some(at(t));
+    book.apply_price(&quiet);
+    let mut busy = full(1, 0.2);
+    busy.match_id = "m-2".into();
+    busy.published_at = Some(at(t));
+    book.apply_price(&busy);
+    // m-2 gets a state command later: that counts as activity too.
+    let mut command = status(MarketState::Suspended, t + 50 * S, "trading-console");
+    command.match_id = "m-2".into();
+    book.apply_status(&command);
+    assert_eq!(book.evict_idle(t + 60 * S, 30 * S), 1);
+    assert!(book.get(MATCH).is_none());
+    assert!(book.get("m-2").is_some());
+}
+
+#[test]
+fn a_book_loaded_from_valkey_gets_a_whole_ttl_from_the_first_pass() {
+    let mut engine = Engine::default();
+    engine.apply(&Message::Price(full(1, 0.2)));
+    let mut book = loaded(&engine);
+    let now = 1_700_000_000 * S;
+    assert_eq!(book.evict_idle(now, 30 * S), 0);
+    assert_eq!(book.evict_idle(now + 29 * S, 30 * S), 0);
+    assert_eq!(book.evict_idle(now + 30 * S, 30 * S), 1);
+    assert_eq!(book.len(), 0);
+}
+
+#[test]
+fn a_book_loaded_with_its_last_write_ages_from_that_write() {
+    let mut engine = Engine::default();
+    engine.apply(&Message::Price(full(1, 0.2)));
+    let mut book = LiveBook::default();
+    let now = 1_700_000_000 * S;
+    book.load_at(engine.stored(), now - 25 * S);
+    assert_eq!(book.evict_idle(now, 30 * S), 0);
+    assert_eq!(book.evict_idle(now + 5 * S, 30 * S), 1);
+}

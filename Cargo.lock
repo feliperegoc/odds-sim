@@ -588,6 +588,7 @@ dependencies = [
  "bytes",
  "ed25519-dalek",
  "figment",
+ "futures-util",
  "hdrhistogram",
  "jsonwebtoken",
  "odds-book",
@@ -609,6 +610,7 @@ dependencies = [
  "tokio-postgres",
  "tracing",
  "tracing-subscriber",
+ "tungstenite",
  "utoipa",
 ]
 

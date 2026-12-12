@@ -42,8 +42,18 @@ O que já existe e muda o desenho:
     - **Só a API pública passa:** `/health`, `/stats` e `/internal/*` respondem 404 no Envoy.
     - **Conexões:** no máximo `GATEWAY_MAX_CONNECTIONS` (padrão 5.000) abertas ao mesmo tempo; o socket não tem tempo limite de rota, e o heartbeat de 5 s o mantém vivo.
     - **Fica para a Fase 12:** com mais de um Envoy, cada um tem os próprios baldes; o rate limit global volta a ser avaliado.
-11. **Medição:** a API mede o tempo do evento até o frame entregue ao socket, usando `source_event_created_at`, num histograma do OpenTelemetry por formato. Cada frame leva esse horário, para o k6 medir por conexão (ADR 0005). Toda medição de latência roda dentro da rede do Compose.
-12. **Memória:** API com 192 MB e Envoy com 128 MB, como no orçamento do ADR 0001.
+11. **Medição** (implementada: `src/latency.rs`, `/stats` com percentis exatos e `POST /stats/reset`, histogramas OpenTelemetry quando há coletor): a API mede três trechos, todos terminando quando o quadro foi escrito no socket do cliente, por formato e por tipo de quadro (delta, estado, snapshot):
+    - **evento → quadro**, desde o `source_event_created_at` do gerador: o caminho inteiro;
+    - **publicação → quadro**, desde o `published_at` do motor: broker mais API;
+    - **recebimento → quadro**, desde a chegada ao consumidor da API: só a API.
+      E três etapas internas: **feed** (recebimento → evento na fila dos perfis), **render** (fila → quadros prontos: espera do worker, margem e codificação) e **fanout** (quadros prontos → escritos em cada socket). Estado e snapshot repreçado também levam o `source_event_created_at` ao cliente (campos novos no contrato, sem quebra), e o k6 mede cada conexão pelo horário de leitura do quadro. Toda medição de latência roda dentro da rede do Compose.
+12. **Memória:** API com 192 MB e Envoy com 128 MB, como no orçamento do ADR 0001. O teste de carga mostrou a API encostada no limite (o cgroup passa a reciclar páginas e tudo fica lento) e levou a (ocorrência 33):
+    - **livros só das partidas das últimas horas:** a API descarta livros sem mensagem há mais que o tempo de inatividade do motor (3 h) e, na partida, não carrega do Valkey os de partidas paradas há mais que isso. A hora da última escrita vem do tempo que resta na chave, porque o motor renova o TTL de 24 h a cada escrita (`odds_book::format::KEY_TTL_S`);
+    - **buffers por socket pequenos:** a biblioteca reservava 128 KiB de leitura por socket e mantinha o maior buffer de escrita. Agora: leitura inicial de 4 KiB, escrita imediata, no máximo 1 MiB pendente e mensagem de cliente de até 64 KiB (acima disso, fechamento 1009);
+    - **anéis de broadcast curtos:** um `tokio::broadcast` mantém vivos os últimos valores até serem sobrescritos. São 1.024 eventos de livro (um delta tem mercados inteiros, ~6 KB) e 1.024 quadros por perfil. Um worker ou cliente que fica para trás vê o buraco e pede snapshot; nada se perde em silêncio;
+    - **Envoy:** no máximo 64 KiB em buffer por conexão (`GATEWAY_CONNECTION_BUFFER`), com contrapressão acima disso.
+13. **Desempenho do caminho dos quadros** (ocorrência 33): `TCP_NODELAY` nos sockets aceitos (sem Nagle somado ao ACK atrasado, que soma até ~40 ms a um quadro pequeno); snapshot precificado fora do lock do livro; segunda leitura do Valkey numa thread própria, em pipeline e aplicada em lotes de 256 entre os preços (antes, travava a thread do feed); runtime com uma thread por núcleo (`API_WORKER_THREADS`); quadros já esperando numa conexão saem num único flush.
+14. **Fechamento:** a API responde ao fechamento pedido pelo cliente (antes, o cliente via 1006, fechamento anormal) e fecha com 1009 quem manda mensagem grande demais.
 
 ## Alternativas descartadas
 

@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Context as _;
+use axum::serve::ListenerExt as _;
 use distribution_api::auth::TokenIssuer;
 use distribution_api::clients::ClientStore;
 use distribution_api::config::ApiConfig;
@@ -12,8 +13,7 @@ use distribution_api::http::{AppState, router, stats_value};
 use distribution_api::latency::Latency;
 use tracing_subscriber::EnvFilter;
 
-#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .json()
         .with_env_filter(
@@ -21,8 +21,23 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
     let config = ApiConfig::load().context("invalid API_* configuration")?;
-    tracing::info!(config = ?config.redacted(), "starting distribution api");
+    // Every frame is written once per socket: the fan-out spreads over these threads.
+    let workers = if config.worker_threads == 0 {
+        std::thread::available_parallelism().map_or(2, std::num::NonZero::get)
+    } else {
+        config.worker_threads
+    }
+    .max(2);
+    tracing::info!(config = ?config.redacted(), workers, "starting distribution api");
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(workers)
+        .enable_all()
+        .build()
+        .context("building the runtime")?
+        .block_on(serve(config))
+}
 
+async fn serve(config: ApiConfig) -> anyhow::Result<()> {
     let issuer = if config.jwt_private_key.is_empty() {
         tracing::warn!(
             "API_JWT_PRIVATE_KEY not set: ephemeral signing key, tokens die with the process"
@@ -32,9 +47,15 @@ async fn main() -> anyhow::Result<()> {
         TokenIssuer::from_pem(&config.jwt_private_key, config.token_ttl_s)?
     };
     let books = Books::new(config.event_buffer);
+    let latency = Arc::new(if config.otlp_endpoint.is_empty() {
+        Latency::local()
+    } else {
+        Latency::with_otlp(&config.otlp_endpoint, config.telemetry_export_ms)?
+    });
     let hub = Arc::new(distribution_api::ws::ProfileHub::new(
         books.events.clone(),
         config.ws_queue,
+        Arc::clone(&latency),
     ));
     let state = AppState {
         books,
@@ -47,15 +68,23 @@ async fn main() -> anyhow::Result<()> {
         min_odds: config.min_odds,
         hub,
         heartbeat: std::time::Duration::from_millis(config.heartbeat_ms.max(100)),
-        latency: Arc::new(if config.otlp_endpoint.is_empty() {
-            Latency::local()
-        } else {
-            Latency::with_otlp(&config.otlp_endpoint, config.telemetry_export_ms)?
-        }),
+        latency,
+        ws_limits: distribution_api::ws::WsLimits {
+            read_buffer: config.ws_read_buffer_bytes,
+            max_write_buffer: config.ws_max_write_buffer_bytes,
+            max_client_message: config.ws_max_client_message_bytes,
+        },
     };
+    // TCP_NODELAY on every accepted socket: a small frame must not wait for the ACK of the
+    // previous one (Nagle plus delayed ACK adds up to ~40 ms to a WebSocket frame).
     let listener = tokio::net::TcpListener::bind(&config.http_addr)
         .await
-        .context("binding http address")?;
+        .context("binding http address")?
+        .tap_io(|tcp| {
+            if let Err(error) = tcp.set_nodelay(true) {
+                tracing::warn!(%error, "could not set TCP_NODELAY");
+            }
+        });
     let http_state = state.clone();
     tokio::spawn(async move {
         if let Err(error) = axum::serve(listener, router(http_state)).await {

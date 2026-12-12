@@ -63,6 +63,8 @@ fn event(sequence: u64, kind: BookEventKind) -> BookEvent {
         source_event_id: "e-9".into(),
         source_event_created_at: None,
         published_at: None,
+        received_ns: None,
+        queued_ns: None,
     }
 }
 
@@ -268,7 +270,9 @@ fn frames_keep_the_engine_publish_time_of_their_event() {
         seconds: 1_800_000_001,
         nanos: 5,
     });
+    e.received_ns = Some(1_800_000_001_000_700_000);
     let frames = Frames::for_event(&profile(0.05, &["MATCH_RESULT"]), &e);
     assert_eq!(frames.published_ns, Some(1_800_000_001_000_000_005));
+    assert_eq!(frames.received_ns, Some(1_800_000_001_000_700_000));
     assert_eq!(frames.kind, FrameKind::Delta);
 }

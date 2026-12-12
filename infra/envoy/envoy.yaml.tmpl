@@ -22,6 +22,9 @@ static_resources:
   listeners:
     - name: public
       address: { socket_address: { address: 0.0.0.0, port_value: 8000 } }
+      # Bytes buffered per connection before backpressure (the default is 1 MiB; with a
+      # thousand sockets, each also an upstream connection, that is the gateway's memory).
+      per_connection_buffer_limit_bytes: ${GATEWAY_CONNECTION_BUFFER}
       filter_chains:
         - filters:
             - name: envoy.filters.network.http_connection_manager
@@ -129,6 +132,7 @@ static_resources:
     - name: distribution_api
       type: STRICT_DNS
       connect_timeout: 1s
+      per_connection_buffer_limit_bytes: ${GATEWAY_CONNECTION_BUFFER}
       load_assignment:
         cluster_name: distribution_api
         endpoints:

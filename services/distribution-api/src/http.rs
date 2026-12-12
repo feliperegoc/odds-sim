@@ -39,6 +39,7 @@ pub struct AppState {
     pub hub: Arc<crate::ws::ProfileHub>,
     pub heartbeat: std::time::Duration,
     pub latency: Arc<crate::latency::Latency>,
+    pub ws_limits: crate::ws::WsLimits,
 }
 
 /// The public REST API, as published in `docs/api/openapi.json`.
@@ -228,6 +229,7 @@ pub fn stats_value(state: &AppState) -> Value {
             "reconciled": s.reconciled.load(Ordering::Relaxed),
             "loaded_matches": s.loaded_matches.load(Ordering::Relaxed),
             "bad_books": s.bad_books.load(Ordering::Relaxed),
+            "idle_books": s.idle_books.load(Ordering::Relaxed),
             "messages": s.messages.load(Ordering::Relaxed),
             "decode_errors": s.decode_errors.load(Ordering::Relaxed),
         },
@@ -410,20 +412,22 @@ async fn markets(
         Ok(None) => return Err(StatusCode::UNAUTHORIZED),
         Err(_) => return Err(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let snapshot = {
+    // Copy under the lock, price after (the feed thread waits for the lock).
+    let (sequence, market_state, selections) = {
         let book = state.books.live.read().expect("book lock");
         let live = book
             .get(&query.match_id)
             .filter(|m| m.valid)
             .ok_or(StatusCode::NOT_FOUND)?;
         let selections: Vec<_> = live.selections.values().cloned().collect();
-        Profile::new(&client.config, state.min_odds).snapshot(
-            &query.match_id,
-            live.sequence,
-            live.state,
-            &selections,
-        )
+        (live.sequence, live.state, selections)
     };
+    let snapshot = Profile::new(&client.config, state.min_odds).snapshot(
+        &query.match_id,
+        sequence,
+        market_state,
+        &selections,
+    );
     serde_json::to_value(&snapshot)
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)

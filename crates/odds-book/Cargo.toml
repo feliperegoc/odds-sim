@@ -11,8 +11,8 @@ workspace = true
 
 [dependencies]
 odds-proto = { path = "../odds-proto" }
+pbjson-types = "0.9"
 thiserror = "2"
 
 [dev-dependencies]
 proptest = "1"
-pbjson-types = "0.9"

@@ -18,8 +18,9 @@ use tokio::sync::mpsc;
 use crate::config::EngineConfig;
 use crate::valkey_book::{BookCache, MatchWrite};
 
-/// A Valkey key lives this long after its last write; live matches rewrite it constantly.
-const BOOK_KEY_TTL_S: i64 = 86_400;
+/// A Valkey key lives this long after its last write (the API reads the last write back from
+/// the time left on the key).
+const BOOK_KEY_TTL_S: i64 = odds_book::format::KEY_TTL_S;
 
 #[derive(Debug, Default)]
 pub struct SinkCounters {

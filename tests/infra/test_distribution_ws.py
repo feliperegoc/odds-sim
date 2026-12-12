@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 from google.protobuf.json_format import MessageToDict, ParseDict
-from websockets.exceptions import InvalidStatus
+from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.sync.client import ClientConnection, connect
 
 from feed_simulator.adapters.kafka import KafkaEventPublisher
@@ -223,3 +223,20 @@ def test_a_client_close_is_answered(
         received = ws.protocol.close_rcvd
     assert received is not None, "the server dropped the socket without a close frame"
     assert received.code == 1000
+
+
+def test_an_oversized_client_message_closes_only_that_socket(
+    compose: list[str], clients: list[Client]  # noqa: F811
+) -> None:
+    """Client messages are capped (64 KiB): a larger one closes the socket with 1009."""
+    _up(compose)
+    token = _token(clients[0])
+    with _open(token) as other, _open(token) as ws:
+        ws.send(json.dumps({"subscribe": {"matchIds": ["x" * 36] * 2_000}}))  # ~80 KB
+        with pytest.raises(ConnectionClosed):
+            while True:
+                ws.recv(timeout=5)
+        assert ws.close_code == 1009
+        _send(other, {"subscribe": {"matchIds": [str(uuid.uuid4())]}})
+        kind, _ = _body(_next(other))
+        assert kind == "error", "the other socket is untouched"

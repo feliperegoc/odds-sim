@@ -20,6 +20,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use odds_proto::v1::{MarketState, MarketStatus, PriceUpdate, SelectionPrice};
+use pbjson_types::Timestamp;
 
 use crate::format::{StoredBook, selection_field};
 
@@ -36,6 +37,9 @@ pub struct LiveMatch {
     pub sequence: u64,
     /// Selections by Valkey field name (stable order).
     pub selections: BTreeMap<String, SelectionPrice>,
+    /// Latest message time seen for the match (engine publication or state change), for
+    /// dropping idle matches; 0 until the first message or eviction pass.
+    pub last_activity_ns: i64,
 }
 
 impl LiveMatch {
@@ -118,11 +122,16 @@ pub struct LiveBook {
     pub counters: BookCounters,
 }
 
+fn timestamp_ns(timestamp: Option<&Timestamp>) -> i64 {
+    timestamp.map_or(0, |t| t.seconds * 1_000_000_000 + i64::from(t.nanos))
+}
+
 fn changed_at_ns(status: &MarketStatus) -> i64 {
-    status
-        .changed_at
-        .as_ref()
-        .map_or(0, |t| t.seconds * 1_000_000_000 + i64::from(t.nanos))
+    timestamp_ns(status.changed_at.as_ref())
+}
+
+fn touch(entry: &mut LiveMatch, at_ns: i64) {
+    entry.last_activity_ns = entry.last_activity_ns.max(at_ns);
 }
 
 impl LiveBook {
@@ -165,6 +174,12 @@ impl LiveBook {
 
     /// Loads a match from Valkey, replacing what the book had.
     pub fn load(&mut self, stored: StoredBook) {
+        self.load_at(stored, 0);
+    }
+
+    /// [`Self::load`], with the time the key was last written (0 = unknown): the match counts
+    /// as active from then, for [`Self::evict_idle`].
+    pub fn load_at(&mut self, stored: StoredBook, last_write_ns: i64) {
         let selections = stored
             .selections
             .into_iter()
@@ -180,8 +195,24 @@ impl LiveBook {
                 state_at_ns: stored.state_at_ns,
                 sequence: previous + 1,
                 selections,
+                last_activity_ns: last_write_ns.max(0),
             },
         );
+    }
+
+    /// Drops matches without any message for `ttl_ns` (the same idle time as the engine's),
+    /// so the book holds the matches of the last hours, not every match ever seen. A match
+    /// whose last message time is unknown (loaded from Valkey) gets a whole `ttl_ns` from the
+    /// first pass. Returns how many were dropped.
+    pub fn evict_idle(&mut self, now_ns: i64, ttl_ns: i64) -> usize {
+        let before = self.matches.len();
+        self.matches.retain(|_, m| {
+            if m.last_activity_ns == 0 {
+                m.last_activity_ns = now_ns;
+            }
+            now_ns.saturating_sub(m.last_activity_ns) < ttl_ns
+        });
+        before - self.matches.len()
     }
 
     pub fn apply_price(&mut self, update: &PriceUpdate) -> PriceOutcome {
@@ -189,6 +220,7 @@ impl LiveBook {
             return self.apply_state_update(update, change);
         }
         let entry = self.matches.entry(update.match_id.clone()).or_default();
+        touch(entry, timestamp_ns(update.published_at.as_ref()));
         if update.is_snapshot {
             entry.selections.clear();
             for price in &update.prices {
@@ -294,6 +326,7 @@ impl LiveBook {
 
     fn apply_state(&mut self, match_id: &str, state: i32, at: i64) -> StateOutcome {
         let entry = self.matches.entry(match_id.to_owned()).or_default();
+        touch(entry, at);
         let unknown = entry.state == MarketState::Unspecified as i32;
         if !unknown && at <= entry.state_at_ns {
             return StateOutcome::Stale;

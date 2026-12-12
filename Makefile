@@ -164,8 +164,8 @@ openapi: ## Regenerate docs/api/openapi.json from the distribution API code
 api-up: ## Build and start the distribution API, its Envoy gateway and the engine (profiles engine, api)
 	$(COMPOSE) --profile engine --profile api up -d --build --wait pricing-engine distribution-api gateway
 
-load: ## k6 load tests (SCENARIO=<name>)
-	@echo "not implemented yet: arrives in phase 6" && exit 1
+load: ## k6 load tests: SCENARIO=ws-1000|ws-ramp, TARGET=gateway|api, FORMAT=mixed|json|binary
+	SCENARIO=$(or $(SCENARIO),ws-1000) TARGET=$(TARGET) FORMAT=$(FORMAT) ./scripts/load/run.sh
 
 report: ## Generate the performance report and metrics.json
 	@echo "not implemented yet: arrives in phase 11" && exit 1

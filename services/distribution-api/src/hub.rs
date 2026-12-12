@@ -31,6 +31,11 @@ pub struct BookEvent {
     /// When the engine published the update behind this event; `None` for events the API
     /// made itself (state commands from `markets.control`, the second look at Valkey).
     pub published_at: Option<Timestamp>,
+    /// When the API's consumer received the update (ns since the epoch), if it came from
+    /// a topic: the start of the API-only span.
+    pub received_ns: Option<i64>,
+    /// When the feed thread queued it for the profile workers (ns since the epoch).
+    pub queued_ns: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -223,6 +228,10 @@ pub struct Frames {
     /// When the engine published the update (ns since the epoch): the start of the
     /// publish-to-frame latency, the API's own share (broker transit included).
     pub published_ns: Option<i64>,
+    /// When the API received the update (ns since the epoch).
+    pub received_ns: Option<i64>,
+    /// When the profile worker finished encoding these frames (ns since the epoch).
+    pub encoded_ns: Option<i64>,
     /// Canonical Protobuf JSON (text frames, default); cheap to clone.
     pub json: Utf8Bytes,
     /// Protobuf binary (subprotocol `oddsim.v1.proto`).
@@ -234,6 +243,7 @@ impl Frames {
     pub fn for_event(profile: &Profile, event: &BookEvent) -> Self {
         Self {
             published_ns: event.published_at.as_ref().map(timestamp_ns),
+            received_ns: event.received_ns,
             ..Self::encode(&profile.render(event))
         }
     }
@@ -267,6 +277,8 @@ impl Frames {
             kind,
             source_created_ns: created.as_ref().map(timestamp_ns),
             published_ns: None,
+            received_ns: None,
+            encoded_ns: None,
             json: Utf8Bytes::from(
                 serde_json::to_string(message).expect("protobuf messages always serialize"),
             ),

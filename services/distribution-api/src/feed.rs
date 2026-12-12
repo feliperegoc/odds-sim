@@ -15,7 +15,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context as _;
-use odds_book::format::{KEY_PREFIX, StoredBook};
+use odds_book::format::{KEY_PREFIX, StoredBook, last_write_ns};
 use odds_book::live::{LiveBook, LiveMatch, PriceOutcome, StateOutcome};
 use odds_proto::v1::{MarketStatus, MarketStatusReason, MatchEvent, PriceUpdate};
 use pbjson_types::Timestamp;
@@ -43,6 +43,8 @@ pub struct FeedStatus {
     pub reconciled: AtomicBool,
     pub loaded_matches: AtomicU64,
     pub bad_books: AtomicU64,
+    /// Books in Valkey not written for longer than the idle time: finished matches, skipped.
+    pub idle_books: AtomicU64,
     pub messages: AtomicU64,
     pub decode_errors: AtomicU64,
 }
@@ -90,8 +92,21 @@ fn assign_since(consumer: &BaseConsumer, topics: &[(&str, i64)]) -> anyhow::Resu
     Ok(())
 }
 
-/// Every match stored in Valkey. A hash that does not follow the layout is skipped and counted.
-pub fn read_valkey(url: &str, status: &FeedStatus) -> anyhow::Result<Vec<StoredBook>> {
+/// Books read from Valkey per round trip.
+const VALKEY_BATCH: usize = 500;
+/// Books reconciled per turn of the feed loop, so prices keep flowing in between.
+const RECONCILE_CHUNK: usize = 256;
+
+/// Every match stored in Valkey and written within `idle_ns` of `now_ns`, with the time of its
+/// last write (read back from the time left on the key; 0 if unknown). Books of matches idle
+/// for longer (finished ones, kept by Valkey for a day) are skipped and counted, like hashes
+/// that do not follow the layout.
+pub fn read_valkey(
+    url: &str,
+    status: &FeedStatus,
+    now_ns: i64,
+    idle_ns: i64,
+) -> anyhow::Result<Vec<(StoredBook, i64)>> {
     let client = redis::Client::open(url).context("valkey url")?;
     let mut connection = client.get_connection().context("connecting to valkey")?;
     let keys: Vec<String> = connection
@@ -99,14 +114,32 @@ pub fn read_valkey(url: &str, status: &FeedStatus) -> anyhow::Result<Vec<StoredB
         .filter_map(Result::ok)
         .collect();
     let mut books = Vec::with_capacity(keys.len());
-    for key in keys {
-        let fields: std::collections::HashMap<String, String> = connection.hgetall(&key)?;
-        let match_id = key.trim_start_matches(KEY_PREFIX);
-        match StoredBook::decode(match_id, &fields) {
-            Ok(book) => books.push(book),
-            Err(error) => {
-                status.bad_books.fetch_add(1, Ordering::Relaxed);
-                tracing::warn!(%key, %error, "skipping malformed book");
+    // Pipelined: one round trip per batch instead of two per book.
+    for batch in keys.chunks(VALKEY_BATCH) {
+        let mut pipe = redis::pipe();
+        for key in batch {
+            pipe.hgetall(key).pttl(key);
+        }
+        let replies: Vec<redis::Value> = pipe.query(&mut connection)?;
+        let mut replies = replies.into_iter();
+        for key in batch {
+            let (Some(hash), Some(ttl)) = (replies.next(), replies.next()) else {
+                break;
+            };
+            let fields: std::collections::HashMap<String, String> = redis::from_redis_value(hash)?;
+            let pttl: i64 = redis::from_redis_value(ttl)?;
+            let written = last_write_ns(now_ns, pttl).unwrap_or(0);
+            if written > 0 && now_ns.saturating_sub(written) >= idle_ns {
+                status.idle_books.fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
+            let match_id = key.trim_start_matches(KEY_PREFIX);
+            match StoredBook::decode(match_id, &fields) {
+                Ok(book) => books.push((book, written)),
+                Err(error) => {
+                    status.bad_books.fetch_add(1, Ordering::Relaxed);
+                    tracing::warn!(%key, %error, "skipping malformed book");
+                }
             }
         }
     }
@@ -131,7 +164,8 @@ impl Books {
         }
     }
 
-    fn publish(&self, event: BookEvent) {
+    fn publish(&self, mut event: BookEvent) {
+        event.queued_ns = Some(now_ns());
         // No receiver yet (no client connected) is fine: the book itself is the state.
         let _ = self.events.send(Arc::new(event));
     }
@@ -145,7 +179,12 @@ fn snapshot_kind(live: &LiveMatch) -> BookEventKind {
 }
 
 /// The book event of a price update, built under the write lock so it matches its sequence.
-fn price_event(book: &LiveBook, update: &PriceUpdate, outcome: PriceOutcome) -> Option<BookEvent> {
+fn price_event(
+    book: &LiveBook,
+    update: &PriceUpdate,
+    outcome: PriceOutcome,
+    received_ns: i64,
+) -> Option<BookEvent> {
     let live = book.get(&update.match_id)?;
     let (sequence, kind) = match outcome {
         PriceOutcome::Snapshot { sequence } => (sequence, snapshot_kind(live)),
@@ -176,6 +215,8 @@ fn price_event(book: &LiveBook, update: &PriceUpdate, outcome: PriceOutcome) -> 
         source_event_id: update.source_event_id.clone(),
         source_event_created_at: update.source_event_created_at,
         published_at: update.published_at,
+        received_ns: Some(received_ns),
+        queued_ns: None,
     })
 }
 
@@ -197,6 +238,8 @@ fn state_event(
         source_event_id: String::new(),
         source_event_created_at: None,
         published_at: None,
+        received_ns: None,
+        queued_ns: None,
     }
 }
 
@@ -238,11 +281,12 @@ pub fn run(
         ],
     )?;
 
-    let stored = read_valkey(&config.valkey_url, status)?;
+    let idle_ns = fixtures_lookback.saturating_mul(1_000_000);
+    let stored = read_valkey(&config.valkey_url, status, now_ns(), idle_ns)?;
     {
         let mut book = book.write().expect("book lock");
-        for match_book in stored {
-            book.load(match_book);
+        for (match_book, written) in stored {
+            book.load_at(match_book, written);
         }
         status
             .loaded_matches
@@ -253,7 +297,35 @@ pub fn run(
         matches = status.loaded_matches.load(Ordering::Relaxed),
         "book loaded from valkey"
     );
-    let reconcile_at = Instant::now() + Duration::from_millis(config.lookback_ms);
+    // The second look at Valkey (step 4) is read off this thread, which must keep applying
+    // prices, and applied in short chunks between them.
+    let (reconcile_tx, reconcile_rx) = std::sync::mpsc::channel::<Vec<StoredBook>>();
+    {
+        let (url, status) = (config.valkey_url.clone(), Arc::clone(status));
+        let wait = Duration::from_millis(config.lookback_ms);
+        std::thread::Builder::new()
+            .name("valkey-reconcile".into())
+            .spawn(move || {
+                std::thread::sleep(wait);
+                loop {
+                    match read_valkey(&url, &status, now_ns(), idle_ns) {
+                        Ok(stored) => {
+                            let stored = stored.into_iter().map(|(book, _)| book).collect();
+                            let _ = reconcile_tx.send(stored);
+                            return;
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, "second look at valkey failed; retrying");
+                            std::thread::sleep(Duration::from_secs(1));
+                        }
+                    }
+                }
+            })
+            .context("starting the valkey reconcile thread")?;
+    }
+    let mut reconciling: std::collections::VecDeque<StoredBook> = std::collections::VecDeque::new();
+    let mut reconcile_total = 0usize;
+    let mut reconcile_received = false;
     let mut last_eviction = Instant::now();
 
     while !stop.load(Ordering::Relaxed) {
@@ -263,38 +335,22 @@ pub fn run(
                 Err(error) => tracing::warn!(%error, "consume error"),
             }
         }
-        if !status.reconciled.load(Ordering::Relaxed) && Instant::now() >= reconcile_at {
-            match read_valkey(&config.valkey_url, status) {
-                Ok(stored) => {
-                    let mut book = book.write().expect("book lock");
-                    for match_book in &stored {
-                        let (prices, state) = book.reconcile(match_book);
-                        if let Some(PriceOutcome::Snapshot { sequence }) = prices
-                            && let Some(live) = book.get(&match_book.match_id)
-                        {
-                            books.publish(BookEvent {
-                                match_id: match_book.match_id.clone(),
-                                sequence,
-                                kind: snapshot_kind(live),
-                                source_event_id: String::new(),
-                                source_event_created_at: None,
-                                published_at: None,
-                            });
-                        }
-                        if let StateOutcome::Changed { sequence } = state {
-                            books.publish(state_event(
-                                &match_book.match_id,
-                                sequence,
-                                match_book.state,
-                                MarketStatusReason::Unspecified as i32,
-                                Some(timestamp(match_book.state_at_ns)),
-                            ));
-                        }
-                    }
-                    status.reconciled.store(true, Ordering::Relaxed);
-                    tracing::info!(matches = stored.len(), "reconciled with valkey");
+        if !status.reconciled.load(Ordering::Relaxed) {
+            if reconciling.is_empty()
+                && let Ok(stored) = reconcile_rx.try_recv()
+            {
+                reconcile_total = stored.len();
+                reconciling = stored.into();
+                reconcile_received = true;
+            }
+            for _ in 0..RECONCILE_CHUNK.min(reconciling.len()) {
+                if let Some(match_book) = reconciling.pop_front() {
+                    reconcile_one(books, &match_book);
                 }
-                Err(error) => tracing::warn!(%error, "second look at valkey failed; retrying"),
+            }
+            if reconcile_received && reconciling.is_empty() {
+                status.reconciled.store(true, Ordering::Relaxed);
+                tracing::info!(matches = reconcile_total, "reconciled with valkey");
             }
         }
         if last_eviction.elapsed() >= Duration::from_secs(60) {
@@ -307,10 +363,48 @@ pub fn run(
             if evicted > 0 {
                 tracing::info!(evicted, "dropped idle fixtures");
             }
+            // Books too, with the same idle time: memory holds the matches of the last hours.
+            let dropped = books
+                .live
+                .write()
+                .expect("book lock")
+                .evict_idle(now_ns(), ttl);
+            if dropped > 0 {
+                tracing::info!(dropped, "dropped idle books");
+            }
             last_eviction = Instant::now();
         }
     }
     Ok(())
+}
+
+/// The second look at one match: the book takes Valkey's if it is ahead (ADR 0011, 3).
+fn reconcile_one(books: &Books, match_book: &StoredBook) {
+    let mut book = books.live.write().expect("book lock");
+    let (prices, state) = book.reconcile(match_book);
+    if let Some(PriceOutcome::Snapshot { sequence }) = prices
+        && let Some(live) = book.get(&match_book.match_id)
+    {
+        books.publish(BookEvent {
+            match_id: match_book.match_id.clone(),
+            sequence,
+            kind: snapshot_kind(live),
+            source_event_id: String::new(),
+            source_event_created_at: None,
+            published_at: None,
+            received_ns: None,
+            queued_ns: None,
+        });
+    }
+    if let StateOutcome::Changed { sequence } = state {
+        books.publish(state_event(
+            &match_book.match_id,
+            sequence,
+            match_book.state,
+            MarketStatusReason::Unspecified as i32,
+            Some(timestamp(match_book.state_at_ns)),
+        ));
+    }
 }
 
 fn now_ns() -> i64 {
@@ -329,12 +423,13 @@ fn apply(
     let payload = message.payload().unwrap_or_default();
     let topic = message.topic();
     if topic == config.prices_topic {
+        let received_ns = now_ns();
         match PriceUpdate::decode(payload) {
             Ok(update) => {
                 let event = {
                     let mut book = books.live.write().expect("book lock");
                     let outcome = book.apply_price(&update);
-                    price_event(&book, &update, outcome)
+                    price_event(&book, &update, outcome, received_ns)
                 };
                 if let Some(event) = event {
                     books.publish(event);

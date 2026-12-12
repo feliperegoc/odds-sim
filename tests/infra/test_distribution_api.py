@@ -133,6 +133,36 @@ def test_api_started_mid_match_catches_up(settings: InfraSettings, compose: list
     assert int(later["_sequence"]) > int(restarted["_sequence"])
 
 
+KEY_TTL_S = 86_400  # odds_book::format::KEY_TTL_S: the engine's TTL on every book write
+
+
+def test_books_of_finished_matches_are_not_loaded(
+    settings: InfraSettings, compose: list[str]
+) -> None:
+    """A book key not written for longer than the idle time (3 h) is a finished match: the API
+    leaves it out at start-up instead of holding it in memory (ocorrência 33)."""
+    _up(compose)
+    match_id = str(uuid.uuid4())
+    publisher = KafkaEventPublisher(settings.kafka_bootstrap_servers, EVENTS, {"linger.ms": 0})
+    start_match(publisher, match_id)
+    publisher.flush(10)
+    book = _converged(settings, match_id)
+    valkey = redis.Redis(host=settings.infra_host, port=settings.valkey_port)
+    old, recent = str(uuid.uuid4()), str(uuid.uuid4())
+    for copy, written_ago_s in ((old, 4 * 3600), (recent, 60)):
+        key = f"odds:book:{copy}"
+        valkey.hset(key, mapping=book)
+        valkey.expire(key, KEY_TTL_S - written_ago_s)
+    try:
+        run_compose(compose, "--profile", "api", "restart", "distribution-api", timeout=120)
+        _api_ready()
+        assert _api_book(recent) is not None, "a match written a minute ago is loaded"
+        assert _api_book(old) is None, "a match idle for 4 h is left out"
+        assert _get("/stats")[1]["feed"]["idle_books"] >= 1
+    finally:
+        valkey.delete(f"odds:book:{old}", f"odds:book:{recent}")
+
+
 def test_unknown_match_is_not_found(compose: list[str]) -> None:
     _up(compose)
     status, _ = _get(f"/internal/books/{uuid.uuid4()}")

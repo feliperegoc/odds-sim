@@ -18,6 +18,7 @@ use axum::extract::State;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use futures_util::SinkExt as _;
 use odds_proto::v1::{
     ClientMessage, Error as WsError, ErrorCode, Heartbeat, ServerMessage, client_message,
     server_message,
@@ -28,7 +29,7 @@ use tokio::sync::broadcast::{self, error::RecvError};
 use crate::fixtures::FixtureStatus;
 use crate::http::AppState;
 use crate::hub::{BookEvent, Frames, Profile};
-use crate::latency::{Format, now_ns};
+use crate::latency::{Format, Latency, Stage, Starts, now_ns};
 
 /// Subprotocol of binary Protobuf frames.
 pub const BINARY_PROTOCOL: &str = "oddsim.v1.proto";
@@ -38,19 +39,50 @@ pub const JSON_PROTOCOL: &str = "oddsim.v1.json";
 pub const CLOSE_TOKEN_EXPIRED: u16 = 4001;
 /// Close code: the client did not keep up; reconnect and resubscribe.
 pub const CLOSE_SLOW_CONSUMER: u16 = 4002;
+/// Most frames written with one flush (a burst behind the first one).
+const MAX_BATCH: usize = 64;
+
+/// Close code: a client message over the limit (RFC 6455, "message too big").
+pub const CLOSE_TOO_BIG: u16 = 1009;
+
+/// A client message or frame over the configured size.
+fn too_big(error: &axum::Error) -> bool {
+    std::error::Error::source(error)
+        .and_then(|inner| inner.downcast_ref::<tungstenite::Error>())
+        .is_some_and(|e| matches!(e, tungstenite::Error::Capacity(_)))
+}
+
+/// Per-connection WebSocket buffers. The library defaults (128 KiB read buffer allocated up
+/// front, a write buffer that keeps its largest size) cost ~256 KiB per socket, most of the
+/// API's memory with a thousand of them; clients only send small requests.
+#[derive(Debug, Clone, Copy)]
+pub struct WsLimits {
+    /// Initial read buffer (it grows for a larger message, up to `max_client_message`).
+    pub read_buffer: usize,
+    /// Most bytes a socket may have waiting to be written; past it the send fails.
+    pub max_write_buffer: usize,
+    /// Largest message (and frame) a client may send.
+    pub max_client_message: usize,
+}
 
 /// One worker per profile: renders and encodes every book event once for all its clients.
 pub struct ProfileHub {
     events: broadcast::Sender<Arc<BookEvent>>,
     queue: usize,
+    latency: Arc<Latency>,
     profiles: Mutex<HashMap<String, broadcast::Sender<Arc<Frames>>>>,
 }
 
 impl ProfileHub {
-    pub fn new(events: broadcast::Sender<Arc<BookEvent>>, queue: usize) -> Self {
+    pub fn new(
+        events: broadcast::Sender<Arc<BookEvent>>,
+        queue: usize,
+        latency: Arc<Latency>,
+    ) -> Self {
         Self {
             events,
             queue: queue.max(1),
+            latency,
             profiles: Mutex::new(HashMap::new()),
         }
     }
@@ -65,11 +97,21 @@ impl ProfileHub {
         profiles.insert(profile.key(), sender.clone());
         let mut events = self.events.subscribe();
         let profile = profile.clone();
+        let latency = Arc::clone(&self.latency);
         tokio::spawn(async move {
             loop {
                 match events.recv().await {
                     Ok(event) => {
-                        let frames = Frames::for_event(&profile, &event);
+                        let mut frames = Frames::for_event(&profile, &event);
+                        let encoded = now_ns();
+                        frames.encoded_ns = Some(encoded);
+                        if let (Some(received), Some(queued)) = (event.received_ns, event.queued_ns)
+                        {
+                            latency.stage(Stage::Feed, queued - received);
+                        }
+                        if let Some(queued) = event.queued_ns {
+                            latency.stage(Stage::Render, encoded - queued);
+                        }
                         let _ = sender.send(Arc::new(frames));
                     }
                     Err(RecvError::Lagged(missed)) => {
@@ -120,7 +162,13 @@ pub async fn upgrade(
     };
     let profile = Profile::new(&client.config, state.min_odds);
     let expires_in = Duration::from_secs(u64::try_from(claims.exp - now_s()).unwrap_or(0));
+    let limits = state.ws_limits;
     ws.protocols([BINARY_PROTOCOL, JSON_PROTOCOL])
+        .read_buffer_size(limits.read_buffer)
+        .write_buffer_size(0) // every frame is flushed at once anyway
+        .max_write_buffer_size(limits.max_write_buffer)
+        .max_message_size(limits.max_client_message)
+        .max_frame_size(limits.max_client_message)
         .on_upgrade(move |socket| async move {
             let binary = socket
                 .protocol()
@@ -170,11 +218,14 @@ impl Connection {
                         let _ = tokio::time::timeout(Duration::from_secs(1), socket.recv()).await;
                         break Flow::Continue;
                     }
+                    Some(Err(error)) if too_big(&error) => {
+                        break Flow::Close(CLOSE_TOO_BIG, "message too big");
+                    }
                     None | Some(Err(_)) => break Flow::Continue,
                     Some(Ok(_)) => Flow::Continue, // ping/pong are answered by the library
                 },
                 frame = frames.recv() => match frame {
-                    Ok(frame) => self.forward(&mut socket, &frame).await,
+                    Ok(frame) => self.forward_batch(&mut socket, frame, &mut frames).await,
                     Err(RecvError::Lagged(_)) => self.refuse(&mut socket, ErrorCode::SlowConsumer, CLOSE_SLOW_CONSUMER, "slow consumer").await,
                     Err(RecvError::Closed) => break Flow::Continue,
                 },
@@ -243,50 +294,113 @@ impl Connection {
             .is_some_and(|s| s.is_empty() || s.contains(match_id))
     }
 
-    async fn forward(&mut self, socket: &mut WebSocket, frame: &Frames) -> Flow {
-        if !self.follows(&frame.match_id) {
+    /// Sends `first` and every frame already waiting behind it with one flush: one write to
+    /// the socket for a burst (a goal is a suspension, a snapshot and a reopening within a
+    /// millisecond) instead of one per frame. Nothing waits for more frames to come.
+    async fn forward_batch(
+        &mut self,
+        socket: &mut WebSocket,
+        first: Arc<Frames>,
+        frames: &mut broadcast::Receiver<Arc<Frames>>,
+    ) -> Flow {
+        let mut batch = vec![first];
+        while batch.len() < MAX_BATCH {
+            match frames.try_recv() {
+                Ok(frame) => batch.push(frame),
+                Err(broadcast::error::TryRecvError::Lagged(_)) => {
+                    return self
+                        .refuse(
+                            socket,
+                            ErrorCode::SlowConsumer,
+                            CLOSE_SLOW_CONSUMER,
+                            "slow consumer",
+                        )
+                        .await;
+                }
+                Err(_) => break,
+            }
+        }
+        let mut queued: Vec<&Frames> = Vec::with_capacity(batch.len());
+        for frame in &batch {
+            if !self.follows(&frame.match_id) {
+                continue;
+            }
+            match self.sent.get(frame.match_id.as_ref()) {
+                // A match first seen in follow-all mode starts with a fresh snapshot (sent
+                // after what is queued so far, so the order on the socket is kept).
+                None => {
+                    if let Flow::Close(code, reason) = self.flush(socket, &mut queued).await {
+                        return Flow::Close(code, reason);
+                    }
+                    if let Flow::Close(code, reason) = self.snapshot(socket, &frame.match_id).await
+                    {
+                        return Flow::Close(code, reason);
+                    }
+                    continue;
+                }
+                Some(last) if frame.sequence <= *last => continue,
+                Some(_) => {}
+            }
+            self.sent.insert(frame.match_id.to_string(), frame.sequence);
+            let message = if self.binary {
+                Message::Binary(frame.binary.clone())
+            } else {
+                Message::Text(frame.json.clone())
+            };
+            if socket.feed(message).await.is_err() {
+                return Flow::Close(1011, "send failed");
+            }
+            queued.push(frame);
+        }
+        self.flush(socket, &mut queued).await
+    }
+
+    /// Flushes what was fed and records each frame as written (the end of event-to-frame,
+    /// ADR 0011, item 11).
+    async fn flush(&self, socket: &mut WebSocket, queued: &mut Vec<&Frames>) -> Flow {
+        if queued.is_empty() {
             return Flow::Continue;
         }
-        match self.sent.get(frame.match_id.as_ref()) {
-            // A match first seen in follow-all mode starts with a fresh snapshot.
-            None => return self.snapshot(socket, &frame.match_id).await,
-            Some(last) if frame.sequence <= *last => return Flow::Continue,
-            Some(_) => {}
+        if socket.flush().await.is_err() {
+            return Flow::Close(1011, "send failed");
         }
-        self.sent.insert(frame.match_id.to_string(), frame.sequence);
-        let (message, format) = if self.binary {
-            (Message::Binary(frame.binary.clone()), Format::Binary)
+        let sent = now_ns();
+        let format = if self.binary {
+            Format::Binary
         } else {
-            (Message::Text(frame.json.clone()), Format::Json)
+            Format::Json
         };
-        match socket.send(message).await {
-            Ok(()) => {
-                // Written to this client's socket: the end of event-to-frame (ADR 0011, 11).
-                if frame.source_created_ns.is_some() || frame.published_ns.is_some() {
-                    self.state.latency.record(
-                        format,
-                        frame.kind,
-                        frame.source_created_ns,
-                        frame.published_ns,
-                        now_ns(),
-                    );
-                }
-                Flow::Continue
+        for frame in queued.drain(..) {
+            if let Some(encoded) = frame.encoded_ns {
+                self.state.latency.stage(Stage::Fanout, sent - encoded);
             }
-            Err(_) => Flow::Close(1011, "send failed"),
+            let starts = Starts {
+                created_ns: frame.source_created_ns,
+                published_ns: frame.published_ns,
+                received_ns: frame.received_ns,
+            };
+            if starts.any() {
+                self.state.latency.record(format, frame.kind, starts, sent);
+            }
         }
+        Flow::Continue
     }
 
     /// Sends the current snapshot of a match (or UNKNOWN_MATCH) and records its sequence.
     async fn snapshot(&mut self, socket: &mut WebSocket, match_id: &str) -> Flow {
-        let snapshot = {
+        // Only the copy happens under the lock: the feed thread waits for it to apply updates,
+        // so pricing it for this client's profile is done after.
+        let copied = {
             let book = self.state.books.live.read().expect("book lock");
             book.get(match_id).filter(|m| m.valid).map(|m| {
                 let selections: Vec<_> = m.selections.values().cloned().collect();
-                self.profile
-                    .snapshot(match_id, m.sequence, m.state, &selections)
+                (m.sequence, m.state, selections)
             })
         };
+        let snapshot = copied.map(|(sequence, state, selections)| {
+            self.profile
+                .snapshot(match_id, sequence, state, &selections)
+        });
         let Some(snapshot) = snapshot else {
             return self
                 .send(

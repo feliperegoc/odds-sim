@@ -67,27 +67,43 @@ pub fn now_ns() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
 }
 
+/// Percentiles in milliseconds of a histogram in microseconds.
+fn summary(h: &Histogram<u64>) -> Value {
+    let ms = |q: f64| h.value_at_quantile(q) as f64 / 1_000.0;
+    json!({
+        "count": h.len(),
+        "p50": ms(0.50),
+        "p90": ms(0.90),
+        "p99": ms(0.99),
+        "p999": ms(0.999),
+        "max": h.max() as f64 / 1_000.0,
+    })
+}
+
 fn new_histogram() -> Histogram<u64> {
     // 1 µs .. 60 s in microseconds, 3 significant digits.
     Histogram::new_with_bounds(1, 60_000_000, 3).expect("valid histogram bounds")
 }
 
-/// The two measured spans, both ending when the frame was written to the socket.
+/// The measured spans, all ending when the frame was written to the socket.
 #[derive(Debug, Clone, Copy)]
 enum Span {
     /// From the feed event's creation (generator): the whole path.
-    EventToFrame,
-    /// From the engine's publication: the API's share, broker transit included.
-    PublishToFrame,
+    Event,
+    /// From the engine's publication: broker transit plus the API.
+    Publish,
+    /// From the API's consumer receiving the update: the API alone.
+    Receive,
 }
 
 impl Span {
-    const ALL: [Self; 2] = [Self::EventToFrame, Self::PublishToFrame];
+    const ALL: [Self; 3] = [Self::Event, Self::Publish, Self::Receive];
 
     fn key(self) -> &'static str {
         match self {
-            Self::EventToFrame => "event_to_frame_ms",
-            Self::PublishToFrame => "publish_to_frame_ms",
+            Self::Event => "event_to_frame_ms",
+            Self::Publish => "publish_to_frame_ms",
+            Self::Receive => "receive_to_frame_ms",
         }
     }
 
@@ -96,11 +112,48 @@ impl Span {
     }
 }
 
+/// Stages inside the API, to see where its share of the latency goes.
+#[derive(Debug, Clone, Copy)]
+pub enum Stage {
+    /// Update received by the consumer to its book event queued for the profile workers.
+    Feed,
+    /// Book event queued to the profile's frames encoded (worker wait, margin, encoding).
+    Render,
+    /// Frames encoded to written to one socket (connection task wake-up and the write).
+    Fanout,
+}
+
+impl Stage {
+    const ALL: [Self; 3] = [Self::Feed, Self::Render, Self::Fanout];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Feed => "feed",
+            Self::Render => "render",
+            Self::Fanout => "fanout",
+        }
+    }
+}
+
+/// Where a frame's spans start (ns since the epoch); unknown ones are not measured.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Starts {
+    pub created_ns: Option<i64>,
+    pub published_ns: Option<i64>,
+    pub received_ns: Option<i64>,
+}
+
+impl Starts {
+    pub fn any(&self) -> bool {
+        self.created_ns.is_some() || self.published_ns.is_some() || self.received_ns.is_some()
+    }
+}
+
 struct Otel {
     /// Kept alive so the periodic reader keeps exporting.
     _meters: SdkMeterProvider,
     /// Per [`Span`].
-    histograms: [OtelHistogram<f64>; 2],
+    histograms: [OtelHistogram<f64>; 3],
     /// Attributes per [format][kind], built once.
     attributes: Vec<Vec<[KeyValue; 2]>>,
 }
@@ -109,7 +162,9 @@ type Grid = [[Mutex<Histogram<u64>>; 4]; 2];
 
 pub struct Latency {
     /// [span][format][kind], microseconds.
-    histograms: [Grid; 2],
+    histograms: [Grid; 3],
+    /// Per [`Stage`], microseconds.
+    stages: [Mutex<Histogram<u64>>; 3],
     /// Samples whose start looks later than the send (the clocks disagree); not recorded.
     clock_skew: AtomicU64,
     otel: Option<Otel>,
@@ -122,6 +177,7 @@ impl Latency {
             histograms: std::array::from_fn(|_| {
                 std::array::from_fn(|_| std::array::from_fn(|_| Mutex::new(new_histogram())))
             }),
+            stages: std::array::from_fn(|_| Mutex::new(new_histogram())),
             clock_skew: AtomicU64::new(0),
             otel: None,
         }
@@ -163,6 +219,10 @@ impl Latency {
                 "api.publish_to_frame",
                 "engine publication to WebSocket frame written to the socket",
             ),
+            histogram(
+                "api.receive_to_frame",
+                "update received by the API to WebSocket frame written to the socket",
+            ),
         ];
         let attributes = Format::ALL
             .iter()
@@ -188,21 +248,26 @@ impl Latency {
         })
     }
 
-    /// One frame written to a socket at `sent_ns`, for an event created at `created_ns` and
-    /// published by the engine at `published_ns` (either may be unknown).
-    pub fn record(
-        &self,
-        format: Format,
-        kind: FrameKind,
-        created_ns: Option<i64>,
-        published_ns: Option<i64>,
-        sent_ns: i64,
-    ) {
-        for (span, start) in Span::ALL.into_iter().zip([created_ns, published_ns]) {
+    /// One frame written to a socket at `sent_ns`, for the given span starts.
+    pub fn record(&self, format: Format, kind: FrameKind, starts: Starts, sent_ns: i64) {
+        let all = [starts.created_ns, starts.published_ns, starts.received_ns];
+        for (span, start) in Span::ALL.into_iter().zip(all) {
             if let Some(start) = start {
                 self.sample(span, format, kind, sent_ns.saturating_sub(start));
             }
         }
+    }
+
+    /// Time spent in one stage (`elapsed_ns` < 0 means the clocks disagree: not recorded).
+    pub fn stage(&self, stage: Stage, elapsed_ns: i64) {
+        if elapsed_ns < 0 {
+            return;
+        }
+        let micros = u64::try_from(elapsed_ns / 1_000).unwrap_or(0).max(1);
+        self.stages[stage as usize]
+            .lock()
+            .expect("histogram lock")
+            .saturating_record(micros);
     }
 
     fn sample(&self, span: Span, format: Format, kind: FrameKind, elapsed_ns: i64) {
@@ -226,11 +291,15 @@ impl Latency {
         for histogram in self.histograms.iter().flatten().flatten() {
             histogram.lock().expect("histogram lock").reset();
         }
+        for histogram in &self.stages {
+            histogram.lock().expect("histogram lock").reset();
+        }
         self.clock_skew.store(0, Ordering::Relaxed);
     }
 
     /// `{"event_to_frame_ms": {"json": {"delta": {count, p50, ...}, ...}, ...},
-    /// "publish_to_frame_ms": {...}, "clock_skew": n}`; kinds without samples are left out.
+    /// "publish_to_frame_ms": {...}, "receive_to_frame_ms": {...}, "clock_skew": n}`; kinds
+    /// without samples are left out.
     pub fn report(&self) -> Value {
         let mut out = Map::new();
         for span in Span::ALL {
@@ -244,23 +313,20 @@ impl Latency {
                     if h.is_empty() {
                         continue;
                     }
-                    let ms = |q: f64| h.value_at_quantile(q) as f64 / 1_000.0;
-                    kinds.insert(
-                        kind.name().into(),
-                        json!({
-                            "count": h.len(),
-                            "p50": ms(0.50),
-                            "p90": ms(0.90),
-                            "p99": ms(0.99),
-                            "p999": ms(0.999),
-                            "max": h.max() as f64 / 1_000.0,
-                        }),
-                    );
+                    kinds.insert(kind.name().into(), summary(&h));
                 }
                 formats.insert(format.name().into(), Value::Object(kinds));
             }
             out.insert(span.key().into(), Value::Object(formats));
         }
+        let mut stages = Map::new();
+        for stage in Stage::ALL {
+            let h = self.stages[stage as usize].lock().expect("histogram lock");
+            if !h.is_empty() {
+                stages.insert(stage.name().into(), summary(&h));
+            }
+        }
+        out.insert("stages_ms".into(), Value::Object(stages));
         out.insert(
             "clock_skew".into(),
             self.clock_skew.load(Ordering::Relaxed).into(),
@@ -279,13 +345,25 @@ mod tests {
     fn samples_are_kept_per_format_and_kind() {
         let latency = Latency::local();
         for i in 1..=100 {
-            latency.record(Format::Json, FrameKind::Delta, Some(0), None, i * MS);
+            latency.record(
+                Format::Json,
+                FrameKind::Delta,
+                Starts {
+                    created_ns: Some(0),
+                    published_ns: None,
+                    received_ns: None,
+                },
+                i * MS,
+            );
         }
         latency.record(
             Format::Binary,
             FrameKind::State,
-            Some(10 * MS),
-            None,
+            Starts {
+                created_ns: Some(10 * MS),
+                published_ns: None,
+                received_ns: None,
+            },
             12 * MS,
         );
         let report = latency.report();
@@ -314,11 +392,23 @@ mod tests {
         latency.record(
             Format::Json,
             FrameKind::Delta,
-            Some(0),
-            Some(8 * MS),
+            Starts {
+                created_ns: Some(0),
+                published_ns: Some(8 * MS),
+                received_ns: None,
+            },
             10 * MS,
         );
-        latency.record(Format::Json, FrameKind::Delta, None, Some(9 * MS), 10 * MS);
+        latency.record(
+            Format::Json,
+            FrameKind::Delta,
+            Starts {
+                created_ns: None,
+                published_ns: Some(9 * MS),
+                received_ns: None,
+            },
+            10 * MS,
+        );
         let report = latency.report();
         let event = &report["event_to_frame_ms"]["json"]["delta"];
         let publish = &report["publish_to_frame_ms"]["json"]["delta"];
@@ -337,9 +427,50 @@ mod tests {
     }
 
     #[test]
+    fn receive_to_frame_is_the_api_alone() {
+        let latency = Latency::local();
+        let starts = Starts {
+            created_ns: Some(0),
+            published_ns: Some(6 * MS),
+            received_ns: Some(9 * MS),
+        };
+        latency.record(Format::Binary, FrameKind::State, starts, 10 * MS);
+        let report = latency.report();
+        let api = &report["receive_to_frame_ms"]["binary"]["state"];
+        assert!((api["max"].as_f64().unwrap() - 1.0).abs() < 0.01, "{api}");
+        assert_eq!(report["publish_to_frame_ms"]["binary"]["state"]["count"], 1);
+        assert_eq!(report["event_to_frame_ms"]["binary"]["state"]["count"], 1);
+    }
+
+    #[test]
+    fn the_api_stages_are_reported_apart() {
+        let latency = Latency::local();
+        latency.stage(Stage::Feed, 50_000);
+        latency.stage(Stage::Render, 120_000);
+        latency.stage(Stage::Fanout, 2 * MS);
+        latency.stage(Stage::Fanout, -1); // clocks: never recorded
+        let stages = &latency.report()["stages_ms"];
+        assert_eq!(stages["feed"]["count"], 1);
+        assert!((stages["render"]["max"].as_f64().unwrap() - 0.12).abs() < 0.001);
+        assert!((stages["fanout"]["max"].as_f64().unwrap() - 2.0).abs() < 0.01);
+        assert_eq!(stages["fanout"]["count"], 1);
+        latency.reset();
+        assert_eq!(latency.report()["stages_ms"], json!({}));
+    }
+
+    #[test]
     fn an_event_from_the_future_is_counted_apart_not_recorded() {
         let latency = Latency::local();
-        latency.record(Format::Json, FrameKind::Delta, Some(5 * MS), None, 4 * MS);
+        latency.record(
+            Format::Json,
+            FrameKind::Delta,
+            Starts {
+                created_ns: Some(5 * MS),
+                published_ns: None,
+                received_ns: None,
+            },
+            4 * MS,
+        );
         let report = latency.report();
         assert_eq!(report["clock_skew"], 1);
         assert!(report["event_to_frame_ms"]["json"].get("delta").is_none());
@@ -348,8 +479,26 @@ mod tests {
     #[test]
     fn reset_clears_everything() {
         let latency = Latency::local();
-        latency.record(Format::Json, FrameKind::Delta, Some(0), None, MS);
-        latency.record(Format::Json, FrameKind::Delta, Some(5 * MS), None, 4 * MS);
+        latency.record(
+            Format::Json,
+            FrameKind::Delta,
+            Starts {
+                created_ns: Some(0),
+                published_ns: None,
+                received_ns: None,
+            },
+            MS,
+        );
+        latency.record(
+            Format::Json,
+            FrameKind::Delta,
+            Starts {
+                created_ns: Some(5 * MS),
+                published_ns: None,
+                received_ns: None,
+            },
+            4 * MS,
+        );
         latency.reset();
         let report = latency.report();
         assert_eq!(report["clock_skew"], 0);

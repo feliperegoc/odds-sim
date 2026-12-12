@@ -126,6 +126,17 @@ pub fn parse_selection(
     })
 }
 
+/// A book key lives this long after its last write (the engine sets it on every write; live
+/// matches rewrite it constantly).
+pub const KEY_TTL_S: i64 = 86_400;
+
+/// When a book key was last written, from the time left on it (`PTTL`, in ms): the engine
+/// gives every write a fresh [`KEY_TTL_S`]. `None` when the key has no expiry or is gone.
+pub fn last_write_ns(now_ns: i64, pttl_ms: i64) -> Option<i64> {
+    (pttl_ms >= 0)
+        .then(|| now_ns.saturating_sub((KEY_TTL_S * 1_000 - pttl_ms).saturating_mul(1_000_000)))
+}
+
 /// A match as stored in Valkey.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredBook {
