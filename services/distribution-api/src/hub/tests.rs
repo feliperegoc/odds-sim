@@ -190,7 +190,7 @@ fn frames_are_canonical_json_or_protobuf_binary() {
     );
     let message = profile(0.03, &["MATCH_RESULT"]).render(&e);
     let frames = Frames::encode(&message);
-    let json: serde_json::Value = serde_json::from_str(&frames.json).unwrap();
+    let json: serde_json::Value = serde_json::from_str(frames.json.as_str()).unwrap();
     assert_eq!(json["stateChange"]["sequence"], "7");
     assert_eq!(json["stateChange"]["state"], "MARKET_STATE_SUSPENDED");
     use prost::Message as _;

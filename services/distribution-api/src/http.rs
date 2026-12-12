@@ -35,6 +35,8 @@ pub struct AppState {
     pub issuer: Arc<TokenIssuer>,
     pub clients: Arc<ClientStore>,
     pub min_odds: f64,
+    pub hub: Arc<crate::ws::ProfileHub>,
+    pub heartbeat: std::time::Duration,
 }
 
 /// The public REST API, as published in `docs/api/openapi.json`.
@@ -195,6 +197,7 @@ pub fn router(state: AppState) -> Router {
         .route("/fixtures", get(fixtures))
         .route("/markets", get(markets))
         .route("/clients/{client_id}/config", get(client_config))
+        .route("/ws", get(crate::ws::upgrade))
         .route("/internal/books/{match_id}", get(match_book))
         .with_state(state)
 }

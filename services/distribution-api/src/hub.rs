@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use axum::extract::ws::Utf8Bytes;
 use bytes::Bytes;
 use odds_proto::v1::{
     ClientMatchSnapshot, ClientSelection, MarketState, MarketType, MatchStateChange, OddsDelta,
@@ -180,8 +181,8 @@ impl Profile {
 pub struct Frames {
     pub match_id: Arc<str>,
     pub sequence: u64,
-    /// Canonical Protobuf JSON (text frames, default).
-    pub json: Arc<str>,
+    /// Canonical Protobuf JSON (text frames, default); cheap to clone.
+    pub json: Utf8Bytes,
     /// Protobuf binary (subprotocol `oddsim.v1.proto`).
     pub binary: Bytes,
 }
@@ -197,9 +198,9 @@ impl Frames {
         Self {
             match_id: match_id.into(),
             sequence,
-            json: serde_json::to_string(message)
-                .expect("protobuf messages always serialize")
-                .into(),
+            json: Utf8Bytes::from(
+                serde_json::to_string(message).expect("protobuf messages always serialize"),
+            ),
             binary: Bytes::from(message.encode_to_vec()),
         }
     }

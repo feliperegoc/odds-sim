@@ -139,6 +139,8 @@ def test_two_clients_get_their_own_margins_and_catalogs(
         markets: dict[tuple[str, float], list[float]] = defaultdict(list)
         odds[client.code] = {}
         for s in body["selections"]:
+            if s.get("withdrawn"):  # no odds field: canonical JSON omits defaults
+                continue
             market = s["market"]["marketType"].removeprefix("MARKET_TYPE_")
             line = s["market"].get("line", 0.0)
             assert market in client.catalog

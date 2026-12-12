@@ -30,8 +30,13 @@ async fn main() -> anyhow::Result<()> {
     } else {
         TokenIssuer::from_pem(&config.jwt_private_key, config.token_ttl_s)?
     };
+    let books = Books::new(config.event_buffer);
+    let hub = Arc::new(distribution_api::ws::ProfileHub::new(
+        books.events.clone(),
+        config.ws_queue,
+    ));
     let state = AppState {
-        books: Books::default(),
+        books,
         status: Arc::new(FeedStatus::default()),
         issuer: Arc::new(issuer),
         clients: Arc::new(ClientStore::new(
@@ -39,6 +44,8 @@ async fn main() -> anyhow::Result<()> {
             std::time::Duration::from_millis(config.client_cache_ttl_ms),
         )),
         min_odds: config.min_odds,
+        hub,
+        heartbeat: std::time::Duration::from_millis(config.heartbeat_ms.max(100)),
     };
     let listener = tokio::net::TcpListener::bind(&config.http_addr)
         .await

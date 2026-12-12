@@ -429,3 +429,20 @@ fn the_live_book_reads_back_as_the_stored_layout() {
     assert_eq!(book.stored(MATCH), Some(engine.stored()));
     assert_eq!(book.stored("unknown"), None);
 }
+
+#[test]
+fn the_markets_touched_by_a_delta_come_back_whole() {
+    let mut book = LiveBook::default();
+    book.apply_price(&full(1, 0.2));
+    let m = book.get(MATCH).unwrap();
+    let touched = m.markets_of(&[selection(1, 0.3), selection(4, 0.3), selection(0, 0.3)]);
+    let ids: Vec<Vec<&str>> = touched
+        .iter()
+        .map(|market| market.iter().map(|s| s.selection_id.as_str()).collect())
+        .collect();
+    // Match result (touched twice, returned once) and total goals 2.5, each with every selection.
+    assert_eq!(
+        ids,
+        vec![vec!["AWAY", "DRAW", "HOME"], vec!["OVER", "UNDER"]]
+    );
+}

@@ -9,3 +9,4 @@ pub mod fixtures;
 pub mod http;
 pub mod hub;
 pub mod margin;
+pub mod ws;

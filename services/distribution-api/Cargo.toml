@@ -22,7 +22,7 @@ bytes = "1"
 ed25519-dalek = { version = "2", features = ["pkcs8", "pem", "rand_core"] }
 jsonwebtoken = "9"
 rand_core = { version = "0.6", features = ["getrandom"] }
-axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json", "query", "form"] }
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json", "query", "form", "ws"] }
 figment = { version = "0.10", features = ["env"] }
 prost = "0.14"
 rdkafka = { version = "0.40", features = ["tokio"] }

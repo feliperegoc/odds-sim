@@ -16,17 +16,20 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context as _;
 use odds_book::format::{KEY_PREFIX, StoredBook};
-use odds_book::live::LiveBook;
-use odds_proto::v1::{MarketStatus, MatchEvent, PriceUpdate};
+use odds_book::live::{LiveBook, LiveMatch, PriceOutcome, StateOutcome};
+use odds_proto::v1::{MarketStatus, MarketStatusReason, MatchEvent, PriceUpdate};
+use pbjson_types::Timestamp;
 use prost::Message as _;
 use rdkafka::config::ClientConfig;
 use rdkafka::consumer::{BaseConsumer, Consumer};
 use rdkafka::message::Message;
 use rdkafka::{Offset, TopicPartitionList};
 use redis::Commands as _;
+use tokio::sync::broadcast;
 
 use crate::config::ApiConfig;
 use crate::fixtures::FixtureBook;
+use crate::hub::{BookEvent, BookEventKind};
 
 /// Shared between the feed thread and HTTP.
 #[derive(Debug, Default)]
@@ -107,11 +110,85 @@ pub fn read_valkey(url: &str, status: &FeedStatus) -> anyhow::Result<Vec<StoredB
     Ok(books)
 }
 
-/// Books the feed thread keeps current.
-#[derive(Clone, Default)]
+/// Books the feed thread keeps current, and the stream of their changes for the clients.
+#[derive(Clone)]
 pub struct Books {
     pub live: Arc<RwLock<LiveBook>>,
     pub fixtures: Arc<RwLock<FixtureBook>>,
+    pub events: broadcast::Sender<Arc<BookEvent>>,
+}
+
+impl Books {
+    /// `capacity`: book events buffered for the profile workers.
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            live: Arc::default(),
+            fixtures: Arc::default(),
+            events: broadcast::channel(capacity.max(1)).0,
+        }
+    }
+
+    fn publish(&self, event: BookEvent) {
+        // No receiver yet (no client connected) is fine: the book itself is the state.
+        let _ = self.events.send(Arc::new(event));
+    }
+}
+
+fn snapshot_kind(live: &LiveMatch) -> BookEventKind {
+    BookEventKind::Snapshot {
+        state: live.state,
+        selections: live.selections.values().cloned().collect(),
+    }
+}
+
+/// The book event of a price update, built under the write lock so it matches its sequence.
+fn price_event(book: &LiveBook, update: &PriceUpdate, outcome: PriceOutcome) -> Option<BookEvent> {
+    let live = book.get(&update.match_id)?;
+    let (sequence, kind) = match outcome {
+        PriceOutcome::Snapshot { sequence } => (sequence, snapshot_kind(live)),
+        PriceOutcome::Delta { sequence, changed } => (
+            sequence,
+            BookEventKind::Delta {
+                state: live.state,
+                markets: live.markets_of(&changed),
+            },
+        ),
+        PriceOutcome::Stale | PriceOutcome::Gap | PriceOutcome::Ignored => return None,
+    };
+    Some(BookEvent {
+        match_id: update.match_id.clone(),
+        sequence,
+        kind,
+        source_event_id: update.source_event_id.clone(),
+        source_event_created_at: update.source_event_created_at,
+    })
+}
+
+fn state_event(
+    match_id: &str,
+    sequence: u64,
+    state: i32,
+    reason: i32,
+    at: Option<Timestamp>,
+) -> BookEvent {
+    BookEvent {
+        match_id: match_id.to_owned(),
+        sequence,
+        kind: BookEventKind::State {
+            state,
+            reason,
+            changed_at: at,
+        },
+        source_event_id: String::new(),
+        source_event_created_at: None,
+    }
+}
+
+fn timestamp(ns: i64) -> Timestamp {
+    Timestamp {
+        seconds: ns.div_euclid(1_000_000_000),
+        nanos: i32::try_from(ns.rem_euclid(1_000_000_000)).unwrap_or(0),
+    }
 }
 
 pub fn run(
@@ -175,7 +252,27 @@ pub fn run(
                 Ok(stored) => {
                     let mut book = book.write().expect("book lock");
                     for match_book in &stored {
-                        book.reconcile(match_book);
+                        let (prices, state) = book.reconcile(match_book);
+                        if let Some(PriceOutcome::Snapshot { sequence }) = prices
+                            && let Some(live) = book.get(&match_book.match_id)
+                        {
+                            books.publish(BookEvent {
+                                match_id: match_book.match_id.clone(),
+                                sequence,
+                                kind: snapshot_kind(live),
+                                source_event_id: String::new(),
+                                source_event_created_at: None,
+                            });
+                        }
+                        if let StateOutcome::Changed { sequence } = state {
+                            books.publish(state_event(
+                                &match_book.match_id,
+                                sequence,
+                                match_book.state,
+                                MarketStatusReason::Unspecified as i32,
+                                Some(timestamp(match_book.state_at_ns)),
+                            ));
+                        }
                     }
                     status.reconciled.store(true, Ordering::Relaxed);
                     tracing::info!(matches = stored.len(), "reconciled with valkey");
@@ -217,7 +314,14 @@ fn apply(
     if topic == config.prices_topic {
         match PriceUpdate::decode(payload) {
             Ok(update) => {
-                books.live.write().expect("book lock").apply_price(&update);
+                let event = {
+                    let mut book = books.live.write().expect("book lock");
+                    let outcome = book.apply_price(&update);
+                    price_event(&book, &update, outcome)
+                };
+                if let Some(event) = event {
+                    books.publish(event);
+                }
             }
             Err(_) => {
                 status.decode_errors.fetch_add(1, Ordering::Relaxed);
@@ -226,11 +330,20 @@ fn apply(
     } else if topic == config.control_topic {
         match MarketStatus::decode(payload) {
             Ok(command) => {
-                books
+                let outcome = books
                     .live
                     .write()
                     .expect("book lock")
                     .apply_status(&command);
+                if let StateOutcome::Changed { sequence } = outcome {
+                    books.publish(state_event(
+                        &command.match_id,
+                        sequence,
+                        command.state,
+                        command.reason,
+                        command.changed_at,
+                    ));
+                }
             }
             Err(_) => {
                 status.decode_errors.fetch_add(1, Ordering::Relaxed);

@@ -22,6 +22,13 @@ pub struct ApiConfig {
     pub client_cache_ttl_ms: u64,
     /// Lowest odds sent to any client (rule 3).
     pub min_odds: f64,
+    /// Book events buffered for the profile workers.
+    pub event_buffer: usize,
+    /// Frames buffered per profile; a connection that falls this far behind is closed as a
+    /// slow consumer.
+    pub ws_queue: usize,
+    /// Heartbeat period on every WebSocket.
+    pub heartbeat_ms: u64,
     /// At start-up the topics are read from this long before now, so the messages Valkey did
     /// not hold yet are not missed; the second look at Valkey happens this long after loading.
     pub lookback_ms: u64,
@@ -49,6 +56,9 @@ impl Default for ApiConfig {
             token_ttl_s: 900,
             client_cache_ttl_ms: 30_000,
             min_odds: 1.01,
+            event_buffer: 65_536,
+            ws_queue: 4_096,
+            heartbeat_ms: 5_000,
             lookback_ms: 10_000,
             fixtures_lookback_ms: 10_800_000,
             http_addr: "0.0.0.0:9200".into(),

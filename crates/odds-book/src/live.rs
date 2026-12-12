@@ -38,6 +38,35 @@ pub struct LiveMatch {
     pub selections: BTreeMap<String, SelectionPrice>,
 }
 
+impl LiveMatch {
+    /// Every selection of each market the given selections belong to, from this book, in
+    /// field order (one entry per market, however many of its selections were given).
+    pub fn markets_of(&self, changed: &[SelectionPrice]) -> Vec<Vec<SelectionPrice>> {
+        let mut prefixes: Vec<String> = changed
+            .iter()
+            .filter_map(selection_field)
+            .filter_map(|field| {
+                field
+                    .rsplit_once('|')
+                    .map(|(market, _)| format!("{market}|"))
+            })
+            .collect();
+        prefixes.sort();
+        prefixes.dedup();
+        prefixes
+            .iter()
+            .map(|prefix| {
+                self.selections
+                    .range(prefix.clone()..)
+                    .take_while(|(field, _)| field.starts_with(prefix.as_str()))
+                    .map(|(_, selection)| selection.clone())
+                    .collect()
+            })
+            .filter(|market: &Vec<SelectionPrice>| !market.is_empty())
+            .collect()
+    }
+}
+
 /// What a price update did to the book.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PriceOutcome {
