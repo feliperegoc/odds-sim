@@ -11,10 +11,14 @@ pub struct ApiConfig {
     pub brokers: String,
     pub prices_topic: String,
     pub control_topic: String,
+    pub events_topic: String,
     pub valkey_url: String,
     /// At start-up the topics are read from this long before now, so the messages Valkey did
     /// not hold yet are not missed; the second look at Valkey happens this long after loading.
     pub lookback_ms: u64,
+    /// `match.events` is read from this long before now to rebuild the fixtures; fixtures
+    /// without events for this long are dropped (same as the engine's idle match TTL).
+    pub fixtures_lookback_ms: u64,
     pub http_addr: String,
     pub stats_log_secs: u64,
     /// librdkafka: send small messages at once instead of waiting to coalesce them (Nagle).
@@ -29,8 +33,10 @@ impl Default for ApiConfig {
             brokers: "localhost:19092".into(),
             prices_topic: "prices.updates".into(),
             control_topic: "markets.control".into(),
+            events_topic: "match.events".into(),
             valkey_url: "redis://localhost:6379".into(),
             lookback_ms: 10_000,
+            fixtures_lookback_ms: 10_800_000,
             http_addr: "0.0.0.0:9200".into(),
             stats_log_secs: 30,
             socket_nagle_disable: true,

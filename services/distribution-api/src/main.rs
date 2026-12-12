@@ -1,13 +1,12 @@
 //! distribution-api binary: wires configuration, HTTP and the feed thread.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
 
 use anyhow::Context as _;
 use distribution_api::config::ApiConfig;
-use distribution_api::feed::{self, FeedStatus};
+use distribution_api::feed::{self, Books, FeedStatus};
 use distribution_api::http::{AppState, router, stats_value};
-use odds_book::live::LiveBook;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
@@ -22,7 +21,7 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!(?config, "starting distribution api");
 
     let state = AppState {
-        book: Arc::new(RwLock::new(LiveBook::default())),
+        books: Books::default(),
         status: Arc::new(FeedStatus::default()),
     };
     let listener = tokio::net::TcpListener::bind(&config.http_addr)
@@ -37,15 +36,15 @@ async fn main() -> anyhow::Result<()> {
 
     let stop = Arc::new(AtomicBool::new(false));
     let feed_thread = {
-        let (config, book, status, stop) = (
+        let (config, books, status, stop) = (
             config.clone(),
-            Arc::clone(&state.book),
+            state.books.clone(),
             Arc::clone(&state.status),
             Arc::clone(&stop),
         );
         std::thread::Builder::new()
             .name("feed".into())
-            .spawn(move || feed::run(&config, &book, &status, &stop))?
+            .spawn(move || feed::run(&config, &books, &status, &stop))?
     };
 
     let reporter = {

@@ -3,12 +3,14 @@ equals the engine's (`odds:book:` in Valkey), also when the API starts in the mi
 match. Profiles `engine` and `api`; needs a trained model."""
 
 import json
+import pathlib
 import time
 import urllib.error
 import urllib.request
 import uuid
 
 import redis
+from jsonschema import Draft202012Validator
 
 from feed_simulator.adapters.kafka import KafkaEventPublisher
 from feed_simulator.domain.events import EventType, Side
@@ -18,6 +20,14 @@ from tests.infra.conftest import run_compose
 from tests.infra.matches import EVENTS, engine_ready, match_event, start_match, trader_command
 
 API = "http://localhost:9200"
+OPENAPI = pathlib.Path(__file__).parents[2] / "docs" / "api" / "openapi.json"
+
+
+def _validate(body: object, path: str, method: str = "get", status: str = "200") -> None:
+    """Checks a response body against the versioned OpenAPI document (ADR 0011, item 9)."""
+    spec = json.loads(OPENAPI.read_text())
+    schema = spec["paths"][path][method]["responses"][status]["content"]["application/json"]
+    Draft202012Validator({**spec, **schema["schema"]}).validate(body)
 
 
 def _get(path: str) -> tuple[int, dict]:  # type: ignore[type-arg]
@@ -127,3 +137,40 @@ def test_unknown_match_is_not_found(compose: list[str]) -> None:
     _up(compose)
     status, _ = _get(f"/internal/books/{uuid.uuid4()}")
     assert status == 404
+
+
+def _fixture(match_id: str, timeout: float = 15, **expected: object) -> dict:  # type: ignore[type-arg]
+    deadline = time.monotonic() + timeout
+    found: dict = {}  # type: ignore[type-arg]
+    while time.monotonic() < deadline:
+        status, body = _get("/fixtures?status=LIVE")
+        assert status == 200
+        _validate(body, "/fixtures")
+        found = next((f for f in body["fixtures"] if f["match_id"] == match_id), {})
+        if found and all(found.get(k) == v for k, v in expected.items()):
+            return found
+        time.sleep(0.3)
+    raise AssertionError(f"fixture {match_id} never reached {expected}; last {found}")
+
+
+def test_fixtures_follow_the_match_and_survive_a_restart(
+    settings: InfraSettings, compose: list[str]
+) -> None:
+    _up(compose)
+    match_id = str(uuid.uuid4())
+    publisher = KafkaEventPublisher(settings.kafka_bootstrap_servers, EVENTS, {"linger.ms": 0})
+    start_match(publisher, match_id)
+    first = _fixture(match_id, home_score=0, away_score=0)
+    assert (first["home_team_id"], first["away_team_id"]) == ("lagoa-funda", "estrela-polar")
+    assert first["status"] == "LIVE"
+
+    goal = match_event(match_id, 4, EventType.GOAL, Side.HOME, 600, (1, 0))
+    publisher.publish(goal, time.time_ns())
+    publisher.flush(10)
+    _fixture(match_id, home_score=1, clock_seconds=600)
+
+    # Rebuilt from match.events after a restart, with nothing else stored.
+    run_compose(compose, "--profile", "api", "kill", "distribution-api")
+    run_compose(compose, "--profile", "api", "up", "-d", "--wait", "distribution-api", timeout=300)
+    _api_ready()
+    _fixture(match_id, home_score=1, clock_seconds=600)

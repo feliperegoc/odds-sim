@@ -1,5 +1,7 @@
-//! Keeps the in-memory book current (ADR 0011, item 3): one thread reads `prices.updates`
-//! and `markets.control` from every partition, without a consumer group.
+//! Keeps the in-memory books current (ADR 0011, item 3): one thread reads `prices.updates`,
+//! `markets.control` and `match.events` from every partition, without a consumer group.
+//! `match.events` only feeds the fixtures (teams, score, clock), read from
+//! `fixtures_lookback` before now.
 //!
 //! Start-up without gaps:
 //! 1. assign both topics at the offsets of `now - lookback` (positions are fixed, so nothing
@@ -15,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::Context as _;
 use odds_book::format::{KEY_PREFIX, StoredBook};
 use odds_book::live::LiveBook;
-use odds_proto::v1::{MarketStatus, PriceUpdate};
+use odds_proto::v1::{MarketStatus, MatchEvent, PriceUpdate};
 use prost::Message as _;
 use rdkafka::config::ClientConfig;
 use rdkafka::consumer::{BaseConsumer, Consumer};
@@ -24,6 +26,7 @@ use rdkafka::{Offset, TopicPartitionList};
 use redis::Commands as _;
 
 use crate::config::ApiConfig;
+use crate::fixtures::FixtureBook;
 
 /// Shared between the feed thread and HTTP.
 #[derive(Debug, Default)]
@@ -57,11 +60,11 @@ fn partitions_of(consumer: &BaseConsumer, topic: &str) -> anyhow::Result<Vec<i32
     Ok(found.partitions().iter().map(|p| p.id()).collect())
 }
 
-/// Assigns every partition of both topics at the first offset written at or after `since_ms`
+/// Assigns every partition of each topic at the first offset written at or after its time
 /// (the end of the partition when nothing was written since).
-fn assign_since(consumer: &BaseConsumer, config: &ApiConfig, since_ms: i64) -> anyhow::Result<()> {
+fn assign_since(consumer: &BaseConsumer, topics: &[(&str, i64)]) -> anyhow::Result<()> {
     let mut wanted = TopicPartitionList::new();
-    for topic in [&config.prices_topic, &config.control_topic] {
+    for &(topic, since_ms) in topics {
         for partition in partitions_of(consumer, topic)? {
             wanted.add_partition_offset(topic, partition, Offset::Offset(since_ms))?;
         }
@@ -104,12 +107,20 @@ pub fn read_valkey(url: &str, status: &FeedStatus) -> anyhow::Result<Vec<StoredB
     Ok(books)
 }
 
+/// Books the feed thread keeps current.
+#[derive(Clone, Default)]
+pub struct Books {
+    pub live: Arc<RwLock<LiveBook>>,
+    pub fixtures: Arc<RwLock<FixtureBook>>,
+}
+
 pub fn run(
     config: &ApiConfig,
-    book: &Arc<RwLock<LiveBook>>,
+    books: &Books,
     status: &Arc<FeedStatus>,
     stop: &Arc<AtomicBool>,
 ) -> anyhow::Result<()> {
+    let book = &books.live;
     let consumer: BaseConsumer = ClientConfig::new()
         .set("bootstrap.servers", &config.brokers)
         .set("group.id", "distribution-api")
@@ -123,7 +134,16 @@ pub fn run(
         .create()
         .context("creating consumer")?;
     let lookback = i64::try_from(config.lookback_ms).unwrap_or(10_000);
-    assign_since(&consumer, config, now_ms() - lookback)?;
+    let fixtures_lookback = i64::try_from(config.fixtures_lookback_ms).unwrap_or(10_800_000);
+    let now = now_ms();
+    assign_since(
+        &consumer,
+        &[
+            (&config.prices_topic, now - lookback),
+            (&config.control_topic, now - lookback),
+            (&config.events_topic, now - fixtures_lookback),
+        ],
+    )?;
 
     let stored = read_valkey(&config.valkey_url, status)?;
     {
@@ -141,11 +161,12 @@ pub fn run(
         "book loaded from valkey"
     );
     let reconcile_at = Instant::now() + Duration::from_millis(config.lookback_ms);
+    let mut last_eviction = Instant::now();
 
     while !stop.load(Ordering::Relaxed) {
         if let Some(polled) = consumer.poll(Duration::from_millis(100)) {
             match polled {
-                Ok(message) => apply(config, book, status, &message),
+                Ok(message) => apply(config, books, status, &message),
                 Err(error) => tracing::warn!(%error, "consume error"),
             }
         }
@@ -162,13 +183,31 @@ pub fn run(
                 Err(error) => tracing::warn!(%error, "second look at valkey failed; retrying"),
             }
         }
+        if last_eviction.elapsed() >= Duration::from_secs(60) {
+            let ttl = fixtures_lookback.saturating_mul(1_000_000);
+            let evicted = books
+                .fixtures
+                .write()
+                .expect("fixtures lock")
+                .evict_idle(now_ns(), ttl);
+            if evicted > 0 {
+                tracing::info!(evicted, "dropped idle fixtures");
+            }
+            last_eviction = Instant::now();
+        }
     }
     Ok(())
 }
 
+fn now_ns() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
+}
+
 fn apply(
     config: &ApiConfig,
-    book: &RwLock<LiveBook>,
+    books: &Books,
     status: &FeedStatus,
     message: &rdkafka::message::BorrowedMessage<'_>,
 ) {
@@ -178,7 +217,7 @@ fn apply(
     if topic == config.prices_topic {
         match PriceUpdate::decode(payload) {
             Ok(update) => {
-                book.write().expect("book lock").apply_price(&update);
+                books.live.write().expect("book lock").apply_price(&update);
             }
             Err(_) => {
                 status.decode_errors.fetch_add(1, Ordering::Relaxed);
@@ -187,7 +226,24 @@ fn apply(
     } else if topic == config.control_topic {
         match MarketStatus::decode(payload) {
             Ok(command) => {
-                book.write().expect("book lock").apply_status(&command);
+                books
+                    .live
+                    .write()
+                    .expect("book lock")
+                    .apply_status(&command);
+            }
+            Err(_) => {
+                status.decode_errors.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    } else if topic == config.events_topic {
+        match MatchEvent::decode(payload) {
+            Ok(event) => {
+                books
+                    .fixtures
+                    .write()
+                    .expect("fixtures lock")
+                    .apply(&event, now_ns());
             }
             Err(_) => {
                 status.decode_errors.fetch_add(1, Ordering::Relaxed);

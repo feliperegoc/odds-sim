@@ -12,8 +12,9 @@ workspace = true
 [dependencies]
 odds-book = { path = "../../crates/odds-book" }
 odds-proto = { path = "../../crates/odds-proto" }
+utoipa = "5"
 anyhow = "1"
-axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json"] }
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json", "query"] }
 figment = { version = "0.10", features = ["env"] }
 prost = "0.14"
 rdkafka = { version = "0.40", features = ["tokio"] }

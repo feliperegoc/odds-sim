@@ -1,0 +1,115 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "odds-sim distribution API",
+    "description": "Live odds for sportsbooks (simulated data). ADR 0011.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/fixtures": {
+      "get": {
+        "tags": [],
+        "summary": "Matches the API knows, with teams, score and clock, sorted by match id.",
+        "operationId": "fixtures",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Only fixtures with this status.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FixtureStatus"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Known matches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FixtureList"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Fixture": {
+        "type": "object",
+        "description": "One match as listed by `GET /fixtures`.",
+        "required": [
+          "match_id",
+          "home_team_id",
+          "away_team_id",
+          "home_score",
+          "away_score",
+          "clock_seconds",
+          "status"
+        ],
+        "properties": {
+          "away_score": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "away_team_id": {
+            "type": "string"
+          },
+          "clock_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Match clock of the latest event, in seconds.",
+            "minimum": 0
+          },
+          "home_score": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "home_team_id": {
+            "type": "string"
+          },
+          "match_id": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FixtureStatus"
+          }
+        }
+      },
+      "FixtureList": {
+        "type": "object",
+        "description": "Response of `GET /fixtures`.",
+        "required": [
+          "fixtures"
+        ],
+        "properties": {
+          "fixtures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Fixture"
+            }
+          }
+        }
+      },
+      "FixtureStatus": {
+        "type": "string",
+        "enum": [
+          "SCHEDULED",
+          "LIVE",
+          "FINISHED",
+          "ABANDONED"
+        ]
+      }
+    }
+  }
+}
