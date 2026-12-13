@@ -8,13 +8,13 @@
 
 ## Onde estamos
 
-|                         |                                                                                                                                                                                                                                                                               |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Atualizado em**       | 2026-12-13                                                                                                                                                                                                                                                                    |
-| **Fase atual**          | 7 – Apostas, risco e liquidação (começando)                                                                                                                                                                                                                                   |
-| **Branch**              | `fase-07-apostas` (base `main` depois do merge do PR #7)                                                                                                                                                                                                                      |
-| **Última aprovação**    | Fase 6, com desvio (p99 < 10 ms do evento até o cliente com 1.000 WebSockets a comprovar na VM da Fase 12), e a correção da Fase 5 (ocorrência 29)                                                                                                                            |
-| **Próximo passo exato** | Merge do PR #7 e branch `fase-07-apostas`. **Próximo:** passo 7.1, desenho da Fase 7 no ADR 0012 (proposto): onde a aposta entra, como o atraso ao vivo é contado, de onde vêm odd e estado, e como risco e liquidação gravam no ledger; perguntas ao usuário antes do código |
+|                         |                                                                                                                                                                                                                                                           |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Atualizado em**       | 2026-12-13                                                                                                                                                                                                                                                |
+| **Fase atual**          | 7 – Apostas, risco e liquidação (começando)                                                                                                                                                                                                               |
+| **Branch**              | `fase-07-apostas` (base `main` em `0ddbaa9`, merge do PR #7)                                                                                                                                                                                              |
+| **Última aprovação**    | Fase 6, com desvio (p99 < 10 ms do evento até o cliente com 1.000 WebSockets a comprovar na VM da Fase 12), e a correção da Fase 5 (ocorrência 29)                                                                                                        |
+| **Próximo passo exato** | Feito: merge do PR #7. **Próximo:** passo 7.1, desenho da Fase 7 no ADR 0012 (proposto): onde a aposta entra, como o atraso ao vivo é contado, de onde vêm odd e estado, e como risco e liquidação gravam no ledger; perguntas ao usuário antes do código |
 
 ## Ordem de leitura para quem chega agora
 
