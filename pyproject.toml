@@ -16,6 +16,7 @@ dev = [
     "types-pyyaml>=6.0",
     "types-protobuf>=5.27",
     "boto3-stubs[s3]>=1.35",
+    "openapi-spec-validator>=0.7",
 ]
 # Clients used by the infrastructure integration tests (make test-infra).
 infra = [
@@ -23,6 +24,9 @@ infra = [
     "psycopg[binary]>=3.2",
     "redis>=5.0",
     "clickhouse-connect>=0.8",
+    "jsonschema>=4.23",
+    "argon2-cffi>=23.1",
+    "websockets>=14",
 ]
 
 [tool.uv]

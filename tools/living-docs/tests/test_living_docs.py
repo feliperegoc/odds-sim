@@ -81,6 +81,25 @@ def test_status_follows_phases(system) -> None:  # type: ignore[no-untyped-def]
             assert status in {Status.PLANNED, Status.INFRA_READY}
 
 
+def test_link_can_be_built_after_its_endpoints() -> None:
+    raw = _raw()
+    raw["approved_through"], raw["current_phase"] = 6, 7
+    link = next(lk for lk in raw["links"] if (lk["from"], lk["to"]) == ("clients", "api"))
+    link["phase"] = 7
+    system = load_system_from(raw)
+    built = next(lk for lk in system.links if (lk.from_, lk.to) == ("clients", "api"))
+    assert system.link_phase(built) == 7
+    assert system.link_status(built) is Status.BUILDING
+
+
+def test_link_phase_cannot_precede_its_endpoints() -> None:
+    raw = _raw()
+    link = next(lk for lk in raw["links"] if (lk["from"], lk["to"]) == ("clients", "api"))
+    link["phase"] = 1
+    with pytest.raises(ValidationError, match="before its endpoints"):
+        load_system_from(raw)
+
+
 def test_metrics_never_come_from_future_phases(system, metrics) -> None:  # type: ignore[no-untyped-def]
     assert all(m.phase <= system.current_phase for m in metrics.metrics)
 

@@ -4,6 +4,7 @@ package oddsim.v1;
 
 import "google/protobuf/timestamp.proto";
 import "oddsim/v1/common.proto";
+import "oddsim/v1/market_status.proto";
 
 // Price of one selection after margin.
 message SelectionPrice {
@@ -24,6 +25,8 @@ message SelectionPrice {
 
 // Batch of changed prices for one match. Topic `prices.updates`, keyed by match_id.
 // Only selections that changed are included, unless `is_snapshot` is true.
+// An update may instead carry an engine state transition (`state_change`, no prices), so that
+// prices and states of a match form one ordered stream (ADR 0011, item 3b).
 message PriceUpdate {
   // Match identifier (UUID); also the Kafka message key.
   string match_id = 1;
@@ -40,4 +43,7 @@ message PriceUpdate {
   google.protobuf.Timestamp source_event_created_at = 6;
   // Time the engine published this update.
   google.protobuf.Timestamp published_at = 7;
+  // Engine state transition, in order with the prices; set only on updates without prices.
+  // The same command is also published on `markets.control`.
+  MarketStatus state_change = 8;
 }

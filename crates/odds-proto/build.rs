@@ -1,4 +1,5 @@
-//! Generates Rust types from proto/ with prost (needs `protoc` on PATH or in PROTOC).
+//! Generates Rust types from proto/ with prost (needs `protoc` on PATH or in PROTOC), plus
+//! serde impls in the canonical Protobuf JSON mapping with pbjson (ADR 0011).
 
 use std::path::PathBuf;
 
@@ -11,9 +12,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for file in &files {
         println!("cargo:rerun-if-changed={}", file.display());
     }
+    let out = PathBuf::from(std::env::var("OUT_DIR")?);
+    let descriptors = out.join("oddsim_descriptors.bin");
     prost_build::Config::new()
+        .file_descriptor_set_path(&descriptors)
         .compile_well_known_types()
-        .extern_path(".google.protobuf", "::prost_types")
+        .extern_path(".google.protobuf", "::pbjson_types")
         .compile_protos(&files, &[root])?;
+    pbjson_build::Builder::new()
+        .register_descriptors(&std::fs::read(&descriptors)?)?
+        .build(&[".oddsim.v1"])?;
     Ok(())
 }

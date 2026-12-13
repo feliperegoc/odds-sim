@@ -1,0 +1,1239 @@
+{
+  "scenario": "ws-ramp",
+  "commit": "91ec1f3",
+  "dirty": false,
+  "params": {
+    "target": "api",
+    "format": "mixed",
+    "event_load": 3000,
+    "clients": 20,
+    "profiles": 4,
+    "hold_s": 40,
+    "open_rate_per_s": 50
+  },
+  "path": "generator -> Redpanda -> engine -> Redpanda -> API -> api -> k6, all in the compose network (one clock)",
+  "valid_books_in_api": 1674,
+  "broke_at": 250,
+  "steps": [
+    {
+      "connections": 250,
+      "k6_exit": 99,
+      "duration_s": 48,
+      "trend_sample_every": 1,
+      "generator": {
+        "matches": 54,
+        "speed": 56,
+        "summary": {
+          "run_id": "load-20261212T172034Z-250",
+          "seed": 42,
+          "speed": 56.0,
+          "matches": 54,
+          "completed": 54,
+          "abandoned": 0,
+          "events": 2589,
+          "delivered": 2589,
+          "failed": 0,
+          "pending": 0,
+          "wall_seconds": 96.432,
+          "events_per_second": 26.8,
+          "mean_home_goals": 1.667,
+          "mean_away_goals": 1.185,
+          "schedule_lag_ms": {
+            "p50": 1.391,
+            "p99": 14.973,
+            "max": 15.164
+          },
+          "events_by_type": {
+            "CORNER": 610,
+            "FULL_TIME": 54,
+            "GOAL": 158,
+            "HALF_TIME": 54,
+            "KICK_OFF": 54,
+            "LINEUP_ANNOUNCED": 108,
+            "PENALTY_AWARDED": 11,
+            "PENALTY_MISSED": 3,
+            "PRESSURE_ENDED": 347,
+            "PRESSURE_STARTED": 347,
+            "RED_CARD": 2,
+            "SECOND_HALF_STARTED": 54,
+            "SUBSTITUTION": 540,
+            "VAR_REVIEW_ENDED": 24,
+            "VAR_REVIEW_STARTED": 24,
+            "YELLOW_CARD": 199
+          }
+        }
+      },
+      "client": {
+        "connection_p99": {
+          "count": 250,
+          "p50": 32.9,
+          "p90": 38.3,
+          "p99": 49.5,
+          "p999": 49.675,
+          "max": 49.7
+        },
+        "event_to_client{format:binary}": {
+          "count": 147648,
+          "p50": 3.492,
+          "p90": 9.499,
+          "p99": 33.126,
+          "p999": 37.911,
+          "max": 38.971
+        },
+        "event_to_client{format:json}": {
+          "count": 147717,
+          "p50": 3.5,
+          "p90": 9.549,
+          "p99": 35.817,
+          "p999": 48.529,
+          "max": 51.076
+        },
+        "unrecovered_gaps": 0,
+        "ws_messages": 310865,
+        "ws_opened": 250,
+        "ws_errors": 0,
+        "event_to_client": {
+          "count": 295365,
+          "p50": 3.496,
+          "p90": 9.529,
+          "p99": 34.475,
+          "p999": 44.593,
+          "max": 51.076
+        },
+        "sequence_gaps": 0,
+        "time_to_first_snapshot": {
+          "count": 250,
+          "p50": 2.301,
+          "p90": 3.631,
+          "p99": 8.557,
+          "p999": 10.559,
+          "max": 10.837
+        },
+        "thresholds": {
+          "connection_p99 p(99.9)<25": false,
+          "event_to_client{format:binary} p(99)<10": false,
+          "event_to_client{format:json} p(99)<10": false,
+          "unrecovered_gaps count==0": true,
+          "ws_errors count==0": true,
+          "event_to_client p(99)<10": false,
+          "time_to_first_snapshot p(99)<200": true
+        }
+      },
+      "api_latency": {
+        "clock_skew": 0,
+        "event_to_frame_ms": {
+          "binary": {
+            "delta": {
+              "count": 118099,
+              "max": 35.519,
+              "p50": 2.145,
+              "p90": 8.559,
+              "p99": 26.479,
+              "p999": 31.759
+            },
+            "snapshot": {
+              "count": 9874,
+              "max": 9.399,
+              "p50": 2.911,
+              "p90": 4.927,
+              "p99": 7.923,
+              "p999": 9.279
+            },
+            "state": {
+              "count": 19675,
+              "max": 9.399,
+              "p50": 2.335,
+              "p90": 4.807,
+              "p99": 7.923,
+              "p999": 9.279
+            }
+          },
+          "json": {
+            "delta": {
+              "count": 118151,
+              "max": 39.903,
+              "p50": 2.155,
+              "p90": 9.095,
+              "p99": 29.327,
+              "p999": 36.671
+            },
+            "snapshot": {
+              "count": 9880,
+              "max": 11.511,
+              "p50": 2.963,
+              "p90": 5.087,
+              "p99": 8.207,
+              "p999": 8.943
+            },
+            "state": {
+              "count": 19686,
+              "max": 11.511,
+              "p50": 2.407,
+              "p90": 4.943,
+              "p99": 8.003,
+              "p999": 8.895
+            }
+          }
+        },
+        "publish_to_frame_ms": {
+          "binary": {
+            "delta": {
+              "count": 118099,
+              "max": 27.567,
+              "p50": 1.428,
+              "p90": 6.743,
+              "p99": 18.127,
+              "p999": 24.095
+            },
+            "snapshot": {
+              "count": 9874,
+              "max": 8.231,
+              "p50": 2.253,
+              "p90": 4.115,
+              "p99": 6.979,
+              "p999": 8.111
+            },
+            "state": {
+              "count": 19675,
+              "max": 8.255,
+              "p50": 1.724,
+              "p90": 3.939,
+              "p99": 7.059,
+              "p999": 8.127
+            }
+          },
+          "json": {
+            "delta": {
+              "count": 118151,
+              "max": 31.951,
+              "p50": 1.432,
+              "p90": 7.219,
+              "p99": 20.815,
+              "p999": 29.231
+            },
+            "snapshot": {
+              "count": 9880,
+              "max": 10.583,
+              "p50": 2.389,
+              "p90": 4.307,
+              "p99": 7.159,
+              "p999": 8.335
+            },
+            "state": {
+              "count": 19686,
+              "max": 10.671,
+              "p50": 1.807,
+              "p90": 4.151,
+              "p99": 6.867,
+              "p999": 8.207
+            }
+          }
+        },
+        "receive_to_frame_ms": {
+          "binary": {
+            "delta": {
+              "count": 118099,
+              "max": 19.407,
+              "p50": 0.676,
+              "p90": 2.413,
+              "p99": 10.015,
+              "p999": 13.119
+            },
+            "snapshot": {
+              "count": 9874,
+              "max": 6.563,
+              "p50": 0.903,
+              "p90": 2.099,
+              "p99": 4.607,
+              "p999": 6.075
+            },
+            "state": {
+              "count": 19675,
+              "max": 6.579,
+              "p50": 0.73,
+              "p90": 1.942,
+              "p99": 4.583,
+              "p999": 6.047
+            }
+          },
+          "json": {
+            "delta": {
+              "count": 118151,
+              "max": 23.791,
+              "p50": 0.686,
+              "p90": 2.495,
+              "p99": 11.175,
+              "p999": 19.679
+            },
+            "snapshot": {
+              "count": 9880,
+              "max": 9.215,
+              "p50": 0.978,
+              "p90": 2.243,
+              "p99": 4.703,
+              "p999": 5.435
+            },
+            "state": {
+              "count": 19686,
+              "max": 9.215,
+              "p50": 0.77,
+              "p90": 2.057,
+              "p99": 4.503,
+              "p999": 5.355
+            }
+          }
+        },
+        "stages_ms": {
+          "fanout": {
+            "count": 295365,
+            "max": 22.895,
+            "p50": 0.511,
+            "p90": 1.775,
+            "p99": 9.079,
+            "p999": 15.119
+          },
+          "feed": {
+            "count": 5136,
+            "max": 1.506,
+            "p50": 0.053,
+            "p90": 0.109,
+            "p99": 0.283,
+            "p999": 1.236
+          },
+          "render": {
+            "count": 5136,
+            "max": 6.663,
+            "p50": 0.088,
+            "p90": 0.349,
+            "p99": 2.749,
+            "p999": 5.159
+          }
+        }
+      },
+      "resources_peak": {
+        "api": {
+          "mem_mib": 149.7,
+          "cpu_pct": 99.6
+        },
+        "gateway": {
+          "mem_mib": 23.7,
+          "cpu_pct": 2.0
+        },
+        "engine": {
+          "mem_mib": 23.4,
+          "cpu_pct": 4.3
+        },
+        "redpanda": {
+          "mem_mib": 653.3,
+          "cpu_pct": 12.9
+        },
+        "k6": {
+          "mem_mib": 121.6,
+          "cpu_pct": 83.2
+        }
+      }
+    },
+    {
+      "connections": 500,
+      "k6_exit": 99,
+      "duration_s": 53,
+      "trend_sample_every": 2,
+      "generator": {
+        "matches": 56,
+        "speed": 54,
+        "summary": {
+          "run_id": "load-20261212T172034Z-500",
+          "seed": 42,
+          "speed": 54.0,
+          "matches": 56,
+          "completed": 56,
+          "abandoned": 0,
+          "events": 2682,
+          "delivered": 2682,
+          "failed": 0,
+          "pending": 0,
+          "wall_seconds": 100.005,
+          "events_per_second": 26.8,
+          "mean_home_goals": 1.679,
+          "mean_away_goals": 1.179,
+          "schedule_lag_ms": {
+            "p50": 1.561,
+            "p99": 6.595,
+            "max": 31.798
+          },
+          "events_by_type": {
+            "CORNER": 634,
+            "FULL_TIME": 56,
+            "GOAL": 164,
+            "HALF_TIME": 56,
+            "KICK_OFF": 56,
+            "LINEUP_ANNOUNCED": 112,
+            "PENALTY_AWARDED": 12,
+            "PENALTY_MISSED": 3,
+            "PRESSURE_ENDED": 359,
+            "PRESSURE_STARTED": 359,
+            "RED_CARD": 2,
+            "SECOND_HALF_STARTED": 56,
+            "SUBSTITUTION": 560,
+            "VAR_REVIEW_ENDED": 25,
+            "VAR_REVIEW_STARTED": 25,
+            "YELLOW_CARD": 203
+          }
+        }
+      },
+      "client": {
+        "event_to_client": {
+          "count": 317632,
+          "p50": 7.707,
+          "p90": 24.133,
+          "p99": 85.832,
+          "p999": 156.956,
+          "max": 252.554
+        },
+        "unrecovered_gaps": 0,
+        "ws_messages": 667738,
+        "ws_opened": 500,
+        "event_to_client{format:binary}": {
+          "count": 158784,
+          "p50": 7.728,
+          "p90": 24.719,
+          "p99": 86.086,
+          "p999": 155.921,
+          "max": 251.138
+        },
+        "sequence_gaps": 0,
+        "connection_p99": {
+          "count": 500,
+          "p50": 68.65,
+          "p90": 88.4,
+          "p99": 91.512,
+          "p999": 98.846,
+          "max": 102.976
+        },
+        "ws_errors": 0,
+        "event_to_client{format:json}": {
+          "count": 158848,
+          "p50": 7.683,
+          "p90": 23.534,
+          "p99": 85.242,
+          "p999": 167.407,
+          "max": 252.554
+        },
+        "time_to_first_snapshot": {
+          "count": 500,
+          "p50": 2.25,
+          "p90": 3.51,
+          "p99": 9.977,
+          "p999": 24.099,
+          "max": 24.487
+        },
+        "thresholds": {
+          "event_to_client p(99)<10": false,
+          "unrecovered_gaps count==0": true,
+          "event_to_client{format:binary} p(99)<10": false,
+          "connection_p99 p(99.9)<25": false,
+          "ws_errors count==0": true,
+          "event_to_client{format:json} p(99)<10": false,
+          "time_to_first_snapshot p(99)<200": true
+        }
+      },
+      "api_latency": {
+        "clock_skew": 0,
+        "event_to_frame_ms": {
+          "binary": {
+            "delta": {
+              "count": 253720,
+              "max": 98.943,
+              "p50": 3.447,
+              "p90": 14.063,
+              "p99": 34.943,
+              "p999": 68.735
+            },
+            "snapshot": {
+              "count": 21346,
+              "max": 41.471,
+              "p50": 4.395,
+              "p90": 9.823,
+              "p99": 19.775,
+              "p999": 36.127
+            },
+            "state": {
+              "count": 42616,
+              "max": 41.471,
+              "p50": 3.897,
+              "p90": 9.535,
+              "p99": 19.743,
+              "p999": 35.871
+            }
+          },
+          "json": {
+            "delta": {
+              "count": 253819,
+              "max": 94.783,
+              "p50": 3.501,
+              "p90": 13.591,
+              "p99": 36.543,
+              "p999": 58.079
+            },
+            "snapshot": {
+              "count": 21355,
+              "max": 47.231,
+              "p50": 4.419,
+              "p90": 10.015,
+              "p99": 30.767,
+              "p999": 45.631
+            },
+            "state": {
+              "count": 42632,
+              "max": 47.231,
+              "p50": 3.901,
+              "p90": 9.807,
+              "p99": 30.767,
+              "p999": 45.631
+            }
+          }
+        },
+        "publish_to_frame_ms": {
+          "binary": {
+            "delta": {
+              "count": 253720,
+              "max": 75.647,
+              "p50": 2.455,
+              "p90": 10.623,
+              "p99": 27.023,
+              "p999": 52.223
+            },
+            "snapshot": {
+              "count": 21346,
+              "max": 28.671,
+              "p50": 3.717,
+              "p90": 8.287,
+              "p99": 16.287,
+              "p999": 23.327
+            },
+            "state": {
+              "count": 42616,
+              "max": 28.671,
+              "p50": 3.243,
+              "p90": 8.123,
+              "p99": 16.375,
+              "p999": 23.407
+            }
+          },
+          "json": {
+            "delta": {
+              "count": 253819,
+              "max": 70.911,
+              "p50": 2.481,
+              "p90": 10.879,
+              "p99": 29.183,
+              "p999": 51.583
+            },
+            "snapshot": {
+              "count": 21355,
+              "max": 34.431,
+              "p50": 3.759,
+              "p90": 8.375,
+              "p99": 19.471,
+              "p999": 32.831
+            },
+            "state": {
+              "count": 42632,
+              "max": 35.135,
+              "p50": 3.259,
+              "p90": 8.011,
+              "p99": 19.583,
+              "p999": 33.119
+            }
+          }
+        },
+        "receive_to_frame_ms": {
+          "binary": {
+            "delta": {
+              "count": 253720,
+              "max": 59.871,
+              "p50": 1.308,
+              "p90": 6.487,
+              "p99": 21.935,
+              "p999": 41.023
+            },
+            "snapshot": {
+              "count": 21346,
+              "max": 25.471,
+              "p50": 1.894,
+              "p90": 4.219,
+              "p99": 9.719,
+              "p999": 20.127
+            },
+            "state": {
+              "count": 42616,
+              "max": 25.103,
+              "p50": 1.62,
+              "p90": 4.203,
+              "p99": 9.663,
+              "p999": 19.759
+            }
+          },
+          "json": {
+            "delta": {
+              "count": 253819,
+              "max": 65.279,
+              "p50": 1.357,
+              "p90": 6.267,
+              "p99": 24.063,
+              "p999": 40.127
+            },
+            "snapshot": {
+              "count": 21355,
+              "max": 31.231,
+              "p50": 1.887,
+              "p90": 4.639,
+              "p99": 16.343,
+              "p999": 29.631
+            },
+            "state": {
+              "count": 42632,
+              "max": 31.263,
+              "p50": 1.624,
+              "p90": 4.603,
+              "p99": 16.303,
+              "p999": 29.471
+            }
+          }
+        },
+        "stages_ms": {
+          "fanout": {
+            "count": 635488,
+            "max": 63.327,
+            "p50": 1.1,
+            "p90": 4.747,
+            "p99": 20.511,
+            "p999": 36.095
+          },
+          "feed": {
+            "count": 5708,
+            "max": 2.783,
+            "p50": 0.05,
+            "p90": 0.117,
+            "p99": 0.362,
+            "p999": 1.722
+          },
+          "render": {
+            "count": 5708,
+            "max": 16.607,
+            "p50": 0.1,
+            "p90": 1.026,
+            "p99": 4.021,
+            "p999": 9.255
+          }
+        }
+      },
+      "resources_peak": {
+        "api": {
+          "mem_mib": 88.7,
+          "cpu_pct": 38.0
+        },
+        "gateway": {
+          "mem_mib": 18.5,
+          "cpu_pct": 2.2
+        },
+        "engine": {
+          "mem_mib": 23.4,
+          "cpu_pct": 4.3
+        },
+        "redpanda": {
+          "mem_mib": 669.6,
+          "cpu_pct": 15.7
+        },
+        "k6": {
+          "mem_mib": 242.6,
+          "cpu_pct": 176.4
+        }
+      }
+    },
+    {
+      "connections": 1000,
+      "k6_exit": 99,
+      "duration_s": 63,
+      "trend_sample_every": 4,
+      "generator": {
+        "matches": 62,
+        "speed": 49,
+        "summary": {
+          "run_id": "load-20261212T172034Z-1000",
+          "seed": 42,
+          "speed": 49.0,
+          "matches": 62,
+          "completed": 62,
+          "abandoned": 0,
+          "events": 2984,
+          "delivered": 2984,
+          "failed": 0,
+          "pending": 0,
+          "wall_seconds": 110.208,
+          "events_per_second": 27.1,
+          "mean_home_goals": 1.661,
+          "mean_away_goals": 1.226,
+          "schedule_lag_ms": {
+            "p50": 1.194,
+            "p99": 3.989,
+            "max": 7.402
+          },
+          "events_by_type": {
+            "CORNER": 686,
+            "FULL_TIME": 62,
+            "GOAL": 185,
+            "HALF_TIME": 62,
+            "KICK_OFF": 62,
+            "LINEUP_ANNOUNCED": 124,
+            "PENALTY_AWARDED": 14,
+            "PENALTY_MISSED": 3,
+            "PRESSURE_ENDED": 405,
+            "PRESSURE_STARTED": 405,
+            "RED_CARD": 3,
+            "SECOND_HALF_STARTED": 62,
+            "SUBSTITUTION": 620,
+            "VAR_REVIEW_ENDED": 28,
+            "VAR_REVIEW_STARTED": 28,
+            "YELLOW_CARD": 235
+          }
+        }
+      },
+      "client": {
+        "time_to_first_snapshot": {
+          "count": 1000,
+          "p50": 2.371,
+          "p90": 6.894,
+          "p99": 46.2,
+          "p999": 95.259,
+          "max": 188.425
+        },
+        "ws_errors": 0,
+        "ws_opened": 1000,
+        "event_to_client{format:json}": {
+          "count": 182158,
+          "p50": 15.26,
+          "p90": 52.043,
+          "p99": 151.428,
+          "p999": 168.001,
+          "max": 204.319
+        },
+        "connection_p99": {
+          "count": 1000,
+          "p50": 108.138,
+          "p90": 158.089,
+          "p99": 167.197,
+          "p999": 175.199,
+          "max": 179.587
+        },
+        "event_to_client": {
+          "count": 364257,
+          "p50": 15.317,
+          "p90": 53.062,
+          "p99": 144.246,
+          "p999": 166.888,
+          "max": 204.319
+        },
+        "event_to_client{format:binary}": {
+          "count": 182099,
+          "p50": 15.379,
+          "p90": 54.193,
+          "p99": 126.962,
+          "p999": 166.072,
+          "max": 204.209
+        },
+        "ws_messages": 1530058,
+        "unrecovered_gaps": 0,
+        "sequence_gaps": 0,
+        "thresholds": {
+          "time_to_first_snapshot p(99)<200": true,
+          "ws_errors count==0": true,
+          "event_to_client{format:json} p(99)<10": false,
+          "connection_p99 p(99.9)<25": false,
+          "event_to_client p(99)<10": false,
+          "event_to_client{format:binary} p(99)<10": false,
+          "unrecovered_gaps count==0": true
+        }
+      },
+      "api_latency": {
+        "clock_skew": 0,
+        "event_to_frame_ms": {
+          "binary": {
+            "delta": {
+              "count": 579933,
+              "max": 72.127,
+              "p50": 6.023,
+              "p90": 22.015,
+              "p99": 58.239,
+              "p999": 70.463
+            },
+            "snapshot": {
+              "count": 49592,
+              "max": 41.919,
+              "p50": 7.827,
+              "p90": 16.111,
+              "p99": 27.423,
+              "p999": 39.007
+            },
+            "state": {
+              "count": 100045,
+              "max": 41.919,
+              "p50": 6.983,
+              "p90": 15.943,
+              "p99": 27.519,
+              "p999": 39.007
+            }
+          },
+          "json": {
+            "delta": {
+              "count": 580095,
+              "max": 95.551,
+              "p50": 6.023,
+              "p90": 21.903,
+              "p99": 59.615,
+              "p999": 71.615
+            },
+            "snapshot": {
+              "count": 49609,
+              "max": 42.079,
+              "p50": 7.699,
+              "p90": 16.719,
+              "p99": 29.215,
+              "p999": 38.207
+            },
+            "state": {
+              "count": 100077,
+              "max": 42.079,
+              "p50": 7.083,
+              "p90": 16.383,
+              "p99": 29.359,
+              "p999": 38.207
+            }
+          }
+        },
+        "publish_to_frame_ms": {
+          "binary": {
+            "delta": {
+              "count": 579933,
+              "max": 70.847,
+              "p50": 4.535,
+              "p90": 18.271,
+              "p99": 55.295,
+              "p999": 68.415
+            },
+            "snapshot": {
+              "count": 49592,
+              "max": 38.687,
+              "p50": 6.611,
+              "p90": 14.127,
+              "p99": 25.279,
+              "p999": 35.583
+            },
+            "state": {
+              "count": 100045,
+              "max": 38.719,
+              "p50": 5.615,
+              "p90": 13.903,
+              "p99": 25.919,
+              "p999": 35.647
+            }
+          },
+          "json": {
+            "delta": {
+              "count": 580095,
+              "max": 93.119,
+              "p50": 4.511,
+              "p90": 18.415,
+              "p99": 54.111,
+              "p999": 66.495
+            },
+            "snapshot": {
+              "count": 49609,
+              "max": 38.623,
+              "p50": 6.567,
+              "p90": 14.551,
+              "p99": 27.231,
+              "p999": 35.007
+            },
+            "state": {
+              "count": 100077,
+              "max": 39.839,
+              "p50": 5.767,
+              "p90": 14.159,
+              "p99": 27.599,
+              "p999": 35.007
+            }
+          }
+        },
+        "receive_to_frame_ms": {
+          "binary": {
+            "delta": {
+              "count": 579933,
+              "max": 69.695,
+              "p50": 2.823,
+              "p90": 13.591,
+              "p99": 51.327,
+              "p999": 64.447
+            },
+            "snapshot": {
+              "count": 49592,
+              "max": 36.447,
+              "p50": 3.921,
+              "p90": 10.455,
+              "p99": 20.863,
+              "p999": 33.535
+            },
+            "state": {
+              "count": 100045,
+              "max": 36.479,
+              "p50": 3.413,
+              "p90": 10.567,
+              "p99": 21.631,
+              "p999": 33.439
+            }
+          },
+          "json": {
+            "delta": {
+              "count": 580095,
+              "max": 88.767,
+              "p50": 2.849,
+              "p90": 13.247,
+              "p99": 49.855,
+              "p999": 62.399
+            },
+            "snapshot": {
+              "count": 49609,
+              "max": 36.607,
+              "p50": 3.915,
+              "p90": 10.111,
+              "p99": 23.615,
+              "p999": 32.735
+            },
+            "state": {
+              "count": 100077,
+              "max": 38.367,
+              "p50": 3.503,
+              "p90": 10.039,
+              "p99": 24.495,
+              "p999": 32.735
+            }
+          }
+        },
+        "stages_ms": {
+          "fanout": {
+            "count": 1459351,
+            "max": 77.183,
+            "p50": 2.293,
+            "p90": 9.727,
+            "p99": 39.359,
+            "p999": 59.519
+          },
+          "feed": {
+            "count": 6852,
+            "max": 7.215,
+            "p50": 0.052,
+            "p90": 0.119,
+            "p99": 0.385,
+            "p999": 3.113
+          },
+          "render": {
+            "count": 6852,
+            "max": 26.191,
+            "p50": 0.131,
+            "p90": 2.871,
+            "p99": 12.663,
+            "p999": 15.871
+          }
+        }
+      },
+      "resources_peak": {
+        "api": {
+          "mem_mib": 92.5,
+          "cpu_pct": 60.5
+        },
+        "gateway": {
+          "mem_mib": 17.8,
+          "cpu_pct": 1.9
+        },
+        "engine": {
+          "mem_mib": 23.6,
+          "cpu_pct": 3.9
+        },
+        "redpanda": {
+          "mem_mib": 682.9,
+          "cpu_pct": 17.4
+        },
+        "k6": {
+          "mem_mib": 568.3,
+          "cpu_pct": 346.1
+        }
+      }
+    },
+    {
+      "connections": 2000,
+      "k6_exit": 137,
+      "duration_s": 69,
+      "trend_sample_every": 8,
+      "generator": {
+        "matches": 74,
+        "speed": 41,
+        "summary": {
+          "run_id": "load-20261212T172034Z-2000",
+          "seed": 42,
+          "speed": 41.0,
+          "matches": 74,
+          "completed": 74,
+          "abandoned": 0,
+          "events": 3568,
+          "delivered": 3568,
+          "failed": 0,
+          "pending": 0,
+          "wall_seconds": 131.715,
+          "events_per_second": 27.1,
+          "mean_home_goals": 1.703,
+          "mean_away_goals": 1.216,
+          "schedule_lag_ms": {
+            "p50": 1.313,
+            "p99": 7.686,
+            "max": 25.788
+          },
+          "events_by_type": {
+            "CORNER": 810,
+            "FULL_TIME": 74,
+            "GOAL": 223,
+            "HALF_TIME": 74,
+            "KICK_OFF": 74,
+            "LINEUP_ANNOUNCED": 148,
+            "PENALTY_AWARDED": 15,
+            "PENALTY_MISSED": 3,
+            "PRESSURE_ENDED": 493,
+            "PRESSURE_STARTED": 493,
+            "RED_CARD": 4,
+            "SECOND_HALF_STARTED": 74,
+            "SUBSTITUTION": 740,
+            "VAR_REVIEW_ENDED": 31,
+            "VAR_REVIEW_STARTED": 31,
+            "YELLOW_CARD": 281
+          }
+        }
+      },
+      "client": {
+        "missing": true
+      },
+      "api_latency": {
+        "clock_skew": 0,
+        "event_to_frame_ms": {
+          "binary": {
+            "delta": {
+              "count": 996792,
+              "max": 610.815,
+              "p50": 15.567,
+              "p90": 80.703,
+              "p99": 315.903,
+              "p999": 564.735
+            },
+            "snapshot": {
+              "count": 83165,
+              "max": 260.863,
+              "p50": 14.439,
+              "p90": 35.199,
+              "p99": 99.519,
+              "p999": 246.655
+            },
+            "state": {
+              "count": 167745,
+              "max": 260.863,
+              "p50": 13.911,
+              "p90": 36.479,
+              "p99": 135.679,
+              "p999": 246.655
+            }
+          },
+          "json": {
+            "delta": {
+              "count": 997090,
+              "max": 648.191,
+              "p50": 15.335,
+              "p90": 90.111,
+              "p99": 366.335,
+              "p999": 620.031
+            },
+            "snapshot": {
+              "count": 83192,
+              "max": 259.583,
+              "p50": 14.039,
+              "p90": 35.807,
+              "p99": 104.767,
+              "p999": 180.223
+            },
+            "state": {
+              "count": 167803,
+              "max": 259.583,
+              "p50": 13.679,
+              "p90": 36.671,
+              "p99": 128.255,
+              "p999": 182.271
+            }
+          }
+        },
+        "publish_to_frame_ms": {
+          "binary": {
+            "delta": {
+              "count": 996792,
+              "max": 598.015,
+              "p50": 12.927,
+              "p90": 67.071,
+              "p99": 307.711,
+              "p999": 554.495
+            },
+            "snapshot": {
+              "count": 83165,
+              "max": 251.391,
+              "p50": 12.623,
+              "p90": 31.311,
+              "p99": 81.023,
+              "p999": 237.183
+            },
+            "state": {
+              "count": 167745,
+              "max": 251.519,
+              "p50": 12.175,
+              "p90": 31.615,
+              "p99": 88.191,
+              "p999": 237.183
+            }
+          },
+          "json": {
+            "delta": {
+              "count": 997090,
+              "max": 640.511,
+              "p50": 12.863,
+              "p90": 74.239,
+              "p99": 356.351,
+              "p999": 609.791
+            },
+            "snapshot": {
+              "count": 83192,
+              "max": 250.111,
+              "p50": 12.319,
+              "p90": 31.295,
+              "p99": 86.399,
+              "p999": 170.751
+            },
+            "state": {
+              "count": 167803,
+              "max": 250.239,
+              "p50": 11.983,
+              "p90": 31.263,
+              "p99": 96.831,
+              "p999": 173.439
+            }
+          }
+        },
+        "receive_to_frame_ms": {
+          "binary": {
+            "delta": {
+              "count": 996792,
+              "max": 594.943,
+              "p50": 10.159,
+              "p90": 59.359,
+              "p99": 297.471,
+              "p999": 542.719
+            },
+            "snapshot": {
+              "count": 83165,
+              "max": 236.415,
+              "p50": 10.103,
+              "p90": 26.143,
+              "p99": 71.487,
+              "p999": 222.207
+            },
+            "state": {
+              "count": 167745,
+              "max": 236.415,
+              "p50": 9.583,
+              "p90": 26.255,
+              "p99": 82.623,
+              "p999": 222.207
+            }
+          },
+          "json": {
+            "delta": {
+              "count": 997090,
+              "max": 637.439,
+              "p50": 10.263,
+              "p90": 66.239,
+              "p99": 348.159,
+              "p999": 597.503
+            },
+            "snapshot": {
+              "count": 83192,
+              "max": 235.135,
+              "p50": 9.727,
+              "p90": 26.735,
+              "p99": 70.463,
+              "p999": 155.775
+            },
+            "state": {
+              "count": 167803,
+              "max": 235.135,
+              "p50": 9.263,
+              "p90": 26.575,
+              "p99": 86.015,
+              "p999": 167.039
+            }
+          }
+        },
+        "stages_ms": {
+          "fanout": {
+            "count": 2495787,
+            "max": 609.279,
+            "p50": 7.255,
+            "p90": 39.199,
+            "p99": 296.191,
+            "p999": 519.679
+          },
+          "feed": {
+            "count": 7008,
+            "max": 261.887,
+            "p50": 0.055,
+            "p90": 0.205,
+            "p99": 1.105,
+            "p999": 12.063
+          },
+          "render": {
+            "count": 7008,
+            "max": 185.215,
+            "p50": 0.392,
+            "p90": 12.599,
+            "p99": 38.463,
+            "p999": 180.479
+          }
+        }
+      },
+      "resources_peak": {
+        "api": {
+          "mem_mib": 120.8,
+          "cpu_pct": 161.8
+        },
+        "gateway": {
+          "mem_mib": 18.9,
+          "cpu_pct": 3.6
+        },
+        "engine": {
+          "mem_mib": 28.2,
+          "cpu_pct": 5.8
+        },
+        "redpanda": {
+          "mem_mib": 745.5,
+          "cpu_pct": 29.4
+        },
+        "k6": {
+          "mem_mib": 1536.0,
+          "cpu_pct": 533.3
+        }
+      }
+    }
+  ],
+  "host": "Darwin arm64"
+}

@@ -62,7 +62,8 @@ make e2e          # partida completa com gol forçado e linha do tempo
   - `event_transit_ms`, `engine_internal_ms` e `publish_ack_ms` mostram onde está o tempo;
   - `event_to_suspend_ms` é o tempo do gol (criação no gerador) até o SUSPENSO confirmado pelo broker; meta p99 < 5 ms;
   - `sinks.dropped` deve ficar em 0.
+- Em `prices.updates`, cada transição do motor (SUSPENSO, ABERTO, FECHADO) também sai como uma atualização sem preços, com a sequência seguinte e o comando em `state_change`. Assim preço e estado de uma partida chegam a quem consome numa ordem só (ADR 0011, item 3b).
 - Em `markets.control`, os comandos do motor têm `origin = "pricing-engine"` e `sequence` por partida. Comandos de outra origem (por exemplo, um trader) seguram a partida até um ABERTO manual (de origem diferente do motor).
 - Ao reiniciar, o log mostra `restored from checkpoints` e `/stats` mostra `restored_matches`.
-- No Valkey, `odds:price:<match_id>` guarda a odd atual de cada seleção e `_sequence`.
+- No Valkey, `odds:book:<match_id>` guarda o livro atual (ADR 0011): por seleção, `probabilidade justa;odd;retirada (0|1)`, mais `_sequence`, `_valid` (0 depois de uma atualização perdida, até o próximo snapshot), `_state` e `_state_at_ns`. Cada partida é gravada numa transação.
 - No ClickHouse, `odds.odds_history` guarda uma linha por seleção publicada.

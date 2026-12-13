@@ -1,0 +1,338 @@
+{
+  "scenario": "ws-1000",
+  "commit": "a5d2fdb",
+  "dirty": true,
+  "params": {
+    "target": "gateway",
+    "format": "mixed",
+    "event_load": 3000,
+    "clients": 20,
+    "profiles": 4,
+    "hold_s": 60,
+    "open_rate_per_s": 50
+  },
+  "path": "generator -> Redpanda -> engine -> Redpanda -> API -> gateway -> k6, all in the compose network (one clock)",
+  "valid_books_in_api": 1546,
+  "broke_at": 1000,
+  "steps": [
+    {
+      "connections": 1000,
+      "k6_exit": 99,
+      "duration_s": 85,
+      "trend_sample_every": 4,
+      "generator": {
+        "matches": 74,
+        "speed": 41,
+        "summary": {
+          "run_id": "load-20261212T171529Z-1000",
+          "seed": 42,
+          "speed": 41.0,
+          "matches": 74,
+          "completed": 74,
+          "abandoned": 0,
+          "events": 3568,
+          "delivered": 3568,
+          "failed": 0,
+          "pending": 0,
+          "wall_seconds": 131.72,
+          "events_per_second": 27.1,
+          "mean_home_goals": 1.703,
+          "mean_away_goals": 1.216,
+          "schedule_lag_ms": {
+            "p50": 1.27,
+            "p99": 6.891,
+            "max": 38.68
+          },
+          "events_by_type": {
+            "CORNER": 810,
+            "FULL_TIME": 74,
+            "GOAL": 223,
+            "HALF_TIME": 74,
+            "KICK_OFF": 74,
+            "LINEUP_ANNOUNCED": 148,
+            "PENALTY_AWARDED": 15,
+            "PENALTY_MISSED": 3,
+            "PRESSURE_ENDED": 493,
+            "PRESSURE_STARTED": 493,
+            "RED_CARD": 4,
+            "SECOND_HALF_STARTED": 74,
+            "SUBSTITUTION": 740,
+            "VAR_REVIEW_ENDED": 31,
+            "VAR_REVIEW_STARTED": 31,
+            "YELLOW_CARD": 281
+          }
+        }
+      },
+      "client": {
+        "ws_opened": 1000,
+        "ws_messages": 2098648,
+        "event_to_client": {
+          "count": 502345,
+          "p50": 26.021,
+          "p90": 104.385,
+          "p99": 273.957,
+          "p999": 376.445,
+          "max": 493.25
+        },
+        "sequence_gaps": 0,
+        "ws_errors": 0,
+        "time_to_first_snapshot": {
+          "count": 1000,
+          "p50": 2.877,
+          "p90": 9.228,
+          "p99": 71.408,
+          "p999": 209.192,
+          "max": 334.587
+        },
+        "connection_p99": {
+          "count": 1000,
+          "p50": 238.595,
+          "p90": 306.718,
+          "p99": 343.717,
+          "p999": 360.56,
+          "max": 415.878
+        },
+        "event_to_client{format:binary}": {
+          "count": 251158,
+          "p50": 26.173,
+          "p90": 102.677,
+          "p99": 276.288,
+          "p999": 384.358,
+          "max": 491.098
+        },
+        "event_to_client{format:json}": {
+          "count": 251187,
+          "p50": 25.867,
+          "p90": 106.487,
+          "p99": 269.19,
+          "p999": 358.054,
+          "max": 493.25
+        },
+        "unrecovered_gaps": 0,
+        "thresholds": {
+          "event_to_client p(99)<10": false,
+          "ws_errors count==0": true,
+          "time_to_first_snapshot p(99)<200": true,
+          "connection_p99 p(99.9)<25": false,
+          "event_to_client{format:binary} p(99)<10": false,
+          "event_to_client{format:json} p(99)<10": false,
+          "unrecovered_gaps count==0": true
+        }
+      },
+      "api_latency": {
+        "clock_skew": 0,
+        "event_to_frame_ms": {
+          "binary": {
+            "delta": {
+              "count": 795717,
+              "max": 383.999,
+              "p50": 9.095,
+              "p90": 37.695,
+              "p99": 137.599,
+              "p999": 294.911
+            },
+            "snapshot": {
+              "count": 70154,
+              "max": 402.431,
+              "p50": 9.359,
+              "p90": 32.399,
+              "p99": 183.295,
+              "p999": 361.471
+            },
+            "state": {
+              "count": 140007,
+              "max": 402.431,
+              "p50": 9.007,
+              "p90": 32.415,
+              "p99": 183.423,
+              "p999": 361.471
+            }
+          },
+          "json": {
+            "delta": {
+              "count": 795875,
+              "max": 383.231,
+              "p50": 8.815,
+              "p90": 37.119,
+              "p99": 153.599,
+              "p999": 220.799
+            },
+            "snapshot": {
+              "count": 70176,
+              "max": 384.511,
+              "p50": 9.551,
+              "p90": 33.791,
+              "p99": 147.583,
+              "p999": 261.503
+            },
+            "state": {
+              "count": 140048,
+              "max": 384.511,
+              "p50": 8.887,
+              "p90": 32.831,
+              "p99": 149.887,
+              "p999": 261.503
+            }
+          }
+        },
+        "publish_to_frame_ms": {
+          "binary": {
+            "delta": {
+              "count": 795717,
+              "max": 337.663,
+              "p50": 7.031,
+              "p90": 29.519,
+              "p99": 124.543,
+              "p999": 255.615
+            },
+            "snapshot": {
+              "count": 70154,
+              "max": 397.055,
+              "p50": 8.027,
+              "p90": 26.287,
+              "p99": 148.095,
+              "p999": 333.823
+            },
+            "state": {
+              "count": 140007,
+              "max": 397.311,
+              "p50": 7.491,
+              "p90": 25.279,
+              "p99": 148.735,
+              "p999": 334.079
+            }
+          },
+          "json": {
+            "delta": {
+              "count": 795875,
+              "max": 336.639,
+              "p50": 6.847,
+              "p90": 29.727,
+              "p99": 143.487,
+              "p999": 180.223
+            },
+            "snapshot": {
+              "count": 70176,
+              "max": 336.383,
+              "p50": 7.923,
+              "p90": 28.879,
+              "p99": 130.879,
+              "p999": 254.079
+            },
+            "state": {
+              "count": 140048,
+              "max": 336.383,
+              "p50": 7.447,
+              "p90": 27.519,
+              "p99": 131.007,
+              "p999": 254.335
+            }
+          }
+        },
+        "receive_to_frame_ms": {
+          "binary": {
+            "delta": {
+              "count": 795717,
+              "max": 324.863,
+              "p50": 4.063,
+              "p90": 21.263,
+              "p99": 105.087,
+              "p999": 246.911
+            },
+            "snapshot": {
+              "count": 70154,
+              "max": 330.751,
+              "p50": 4.631,
+              "p90": 18.719,
+              "p99": 120.767,
+              "p999": 290.815
+            },
+            "state": {
+              "count": 140007,
+              "max": 330.751,
+              "p50": 4.247,
+              "p90": 18.431,
+              "p99": 120.383,
+              "p999": 290.815
+            }
+          },
+          "json": {
+            "delta": {
+              "count": 795875,
+              "max": 323.839,
+              "p50": 3.947,
+              "p90": 21.935,
+              "p99": 121.855,
+              "p999": 168.959
+            },
+            "snapshot": {
+              "count": 70176,
+              "max": 323.071,
+              "p50": 4.871,
+              "p90": 20.159,
+              "p99": 105.727,
+              "p999": 192.767
+            },
+            "state": {
+              "count": 140048,
+              "max": 323.071,
+              "p50": 4.439,
+              "p90": 19.615,
+              "p99": 105.663,
+              "p999": 192.767
+            }
+          }
+        },
+        "stages_ms": {
+          "fanout": {
+            "count": 2011977,
+            "max": 322.559,
+            "p50": 3.037,
+            "p90": 17.711,
+            "p99": 113.727,
+            "p999": 226.303
+          },
+          "feed": {
+            "count": 9128,
+            "max": 5.915,
+            "p50": 0.058,
+            "p90": 0.138,
+            "p99": 0.563,
+            "p999": 4.111
+          },
+          "render": {
+            "count": 9128,
+            "max": 65.407,
+            "p50": 0.162,
+            "p90": 3.835,
+            "p99": 12.711,
+            "p999": 42.111
+          }
+        }
+      },
+      "resources_peak": {
+        "api": {
+          "mem_mib": 85.0,
+          "cpu_pct": 76.7
+        },
+        "gateway": {
+          "mem_mib": 116.3,
+          "cpu_pct": 64.0
+        },
+        "engine": {
+          "mem_mib": 26.4,
+          "cpu_pct": 6.8
+        },
+        "redpanda": {
+          "mem_mib": 643.0,
+          "cpu_pct": 17.5
+        },
+        "k6": {
+          "mem_mib": 677.7,
+          "cpu_pct": 510.9
+        }
+      }
+    }
+  ],
+  "host": "Darwin arm64"
+}

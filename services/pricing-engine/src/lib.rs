@@ -11,3 +11,4 @@ pub mod kafka;
 pub mod params;
 pub mod sinks;
 pub mod telemetry;
+pub mod valkey_book;

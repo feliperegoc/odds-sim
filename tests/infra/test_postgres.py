@@ -12,6 +12,7 @@ from tests.infra.conftest import run_compose
 EXPECTED_TABLES = {
     "clients",
     "client_catalog",
+    "client_credentials",
     "bettors",
     "matches",
     "markets",
@@ -36,7 +37,7 @@ def test_migrations_go_down_and_up_cleanly(settings: InfraSettings, compose: lis
     assert _tables(settings) == EXPECTED_TABLES
 
     version = run_compose(compose, "run", "--rm", "migrate", "version")
-    assert version.stderr.strip().splitlines()[-1] == "4"
+    assert version.stderr.strip().splitlines()[-1] == "5"
 
 
 # --------------------------------------------------------------------------- fixtures

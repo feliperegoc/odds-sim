@@ -59,6 +59,8 @@ class Link(_Frozen):
     kind: LinkKind
     message: str
     via: str
+    # Phase that builds the link, when later than both endpoints (e.g. bets over an existing API).
+    phase: int | None = Field(default=None, ge=0)
 
 
 class Step(_Frozen):
@@ -104,6 +106,13 @@ class System(_Frozen):
             for end in (link.from_, link.to):
                 if end not in known:
                     raise ValueError(f"link references unknown component {end!r}")
+        for link in self.links:
+            ends = max(self.component(link.from_).phase, self.component(link.to).phase)
+            if link.phase is not None and link.phase < ends:
+                raise ValueError(
+                    f"link {link.from_}->{link.to} cannot be built in phase {link.phase}, "
+                    f"before its endpoints (phase {ends})"
+                )
         for scenario in self.scenarios:
             for step in scenario.steps:
                 if (step.from_, step.to) not in pairs:
@@ -131,7 +140,8 @@ class System(_Frozen):
         return Status.PLANNED
 
     def link_phase(self, link: Link) -> int:
-        return max(self.component(link.from_).phase, self.component(link.to).phase)
+        ends = max(self.component(link.from_).phase, self.component(link.to).phase)
+        return ends if link.phase is None else max(link.phase, ends)
 
     def link_status(self, link: Link) -> Status:
         phase = self.link_phase(link)
