@@ -4,8 +4,8 @@
 # when the rendered files are out of date.
 
 title: Plataforma de odds B2B simulada
-approved_through: 5 # last phase approved by the user
-current_phase: 6 # phase being built
+approved_through: 6 # last phase approved by the user
+current_phase: 7 # phase being built
 simulator_url: "https://claude.ai/artifact/Mtezz64sno4o2gdVt3sM7L" # private artifact; republished at the end of each phase
 
 phases:
@@ -214,7 +214,7 @@ links:
       via: inserção assíncrona,
     }
   - { from: api, to: clients, kind: odds, message: snapshot + deltas, via: WebSocket }
-  - { from: clients, to: api, kind: bet, message: aposta, via: REST }
+  - { from: clients, to: api, kind: bet, message: aposta, via: REST, phase: 7 }
   - { from: api, to: risk, kind: bet, message: Bet, via: tópico bets.placed }
   - { from: risk, to: api, kind: control, message: BetDecision, via: tópico bets.decisions }
   - { from: risk, to: postgres, kind: control, message: ledger, via: SQL }

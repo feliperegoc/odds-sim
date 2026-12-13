@@ -1,6 +1,6 @@
 # ADR 0011 – API de distribuição
 
-- **Status:** proposto (aguardando aprovação da Fase 6)
+- **Status:** aceito (Fase 6 aprovada com desvio em 2026-12-13)
 - **Data:** 2026-12-11
 
 ## Contexto
@@ -64,6 +64,8 @@ O que já existe e muda o desenho:
     | 1.000, direto       | 0     | 0       | 17 ms       | 167 ms      | 111 ms        | 146 MiB        |
 
     Com 1.000 sockets, o k6 usa 5 a 6 das 8 CPUs, e cada escrita num socket custa ~150 µs na rede virtual do Docker Desktop (perfil da API: 45% da CPU em `send` → kernel). A latência cresce em linha reta com os sockets (rampa direto na API: p99 de 34, 86 e 144 ms com 250, 500 e 1.000). Motor e broker sozinhos já têm p99 de ~10 ms no Mac (ocorrência 11). **Proposta:** localmente, o `ws-1000` exige zero erros e zero buracos, e a latência fica registrada como tendência, decomposta por trecho; o p99 < 10 ms do evento até o cliente é comprovado na VM da Fase 12, com o k6 em outra máquina da mesma região (passo 12.7), como o ADR 0005 já prevê para a capacidade.
+
+    **Decisão do usuário (2026-12-13):** desvio aceito, junto com a Fase 6 e a correção da Fase 5 (o motor publica cada transição também em `prices.updates`, item 3b). O p99 < 10 ms do evento até o cliente e o orçamento de memória do Envoy são comprovados na VM da Fase 12 (passo 12.7). Não há mais otimização local da API para esta meta.
 
 ## Alternativas descartadas
 

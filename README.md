@@ -26,8 +26,8 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 | 3 | Modelos quantitativos | ✅ aprovada |
 | 4 | Motor de preço em Rust | ✅ aprovada |
 | 5 | Ao vivo e suspensão | ✅ aprovada |
-| 6 | API de distribuição | 🛠️ em andamento |
-| 7 | Apostas, risco e liquidação | ⏳ planejada |
+| 6 | API de distribuição | ✅ aprovada |
+| 7 | Apostas, risco e liquidação | 🛠️ em andamento |
 | 8 | BetBuilder | ⏳ planejada |
 | 9 | Console de trading e widget | ⏳ planejada |
 | 10 | CoPilot de IA | ⏳ planejada |
@@ -48,10 +48,10 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 | [Motor de preço](services/pricing-engine) | Rust · tokio · rdkafka | Recalcula probabilidades e odds a cada evento, aplica a margem e publica só o que mudou, com sequência por partida. Meta p99 < 2 ms. | 4 | ✅ pronto |
 | [Valkey](docker-compose.yml) | protocolo Redis | Preço atual em memória, para a API e o console lerem em microssegundos. | 4 | ✅ pronto |
 | [Ao vivo e suspensão](crates/live-control) | Rust · crate no motor | Máquina de estados dos mercados. Gol, pênalti, vermelho e VAR suspendem a partida antes de qualquer cálculo; pênalti, VAR e trader seguram a reabertura até acabarem. O estado é salvo a cada segundo e volta do Redpanda se o motor cair. | 5 | ✅ pronto |
-| [API de distribuição](services/distribution-api) | Rust axum · Envoy | Mantém em memória o livro de todas as partidas, lido do Redpanda e iniciado sem lacunas a partir do Valkey; entrega snapshot e deltas numerados por WebSocket, com margem, limites e catálogo de cada sportsbook. O Envoy na frente confere o token e limita a taxa de cada cliente. | 6 | 🛠️ em construção |
-| [Sportsbooks](tests/load) | clientes k6 | Clientes falsos que recebem as odds e mandam apostas, em milhares de conexões simultâneas. | 6 | 🛠️ em construção |
-| [Risco e liquidação](services/risk-settlement) | exposição · CLV · ledger | Aceita ou recusa apostas, controla a exposição por seleção e liquida no fim do jogo. | 7 | ⏳ planejado |
-| [PostgreSQL](migrations/postgres) | clientes · apostas · ledger | Cadastro e ledger imutável de partidas dobradas, que sempre soma zero. | 7 | 🧱 infra pronta |
+| [API de distribuição](services/distribution-api) | Rust axum · Envoy | Mantém em memória o livro de todas as partidas, lido do Redpanda e iniciado sem lacunas a partir do Valkey; entrega snapshot e deltas numerados por WebSocket, com margem, limites e catálogo de cada sportsbook. O Envoy na frente confere o token e limita a taxa de cada cliente. | 6 | ✅ pronto |
+| [Sportsbooks](tests/load) | clientes k6 | Clientes falsos que recebem as odds e mandam apostas, em milhares de conexões simultâneas. | 6 | ✅ pronto |
+| [Risco e liquidação](services/risk-settlement) | exposição · CLV · ledger | Aceita ou recusa apostas, controla a exposição por seleção e liquida no fim do jogo. | 7 | 🛠️ em construção |
+| [PostgreSQL](migrations/postgres) | clientes · apostas · ledger | Cadastro e ledger imutável de partidas dobradas, que sempre soma zero. | 7 | 🛠️ em construção |
 | [BetBuilder](services/betbuilder) | Rust · rayon · Monte Carlo | Simula o resto da partida milhares de vezes para precificar combinadas do mesmo jogo, levando em conta a correlação. | 8 | ⏳ planejado |
 | [Console de trading](web/trading-console) | React · AG Grid · ECharts | Grade em tempo real para traders, com suspensão e ajuste manual de preço. | 9 | ⏳ planejado |
 | [Widget](web/widget) | Web Component (Lit) | Estatísticas e BetBuilder que os sportsbooks embutem com uma tag. | 9 | ⏳ planejado |
@@ -70,21 +70,21 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 | Data lake → Modelos | treino | Dagster | controle, dados e telemetria | ✅ pronto |
 | Modelos → Motor de preço | parâmetros | JSON versionado · Valkey + tópico | controle, dados e telemetria | ✅ pronto |
 | Motor de preço → Valkey | livro atual | odds:book (fora do caminho crítico) | odd | ✅ pronto |
-| Valkey → API de distribuição | livro na partida | carga + reconciliação | controle, dados e telemetria | 🛠️ em construção |
-| Redpanda → API de distribuição | MatchEvent | tópico match.events (partidas) | evento | 🛠️ em construção |
-| Motor de preço → API de distribuição | PriceUpdate (deltas e estados) | tópico prices.updates | odd | 🛠️ em construção |
+| Valkey → API de distribuição | livro na partida | carga + reconciliação | controle, dados e telemetria | ✅ pronto |
+| Redpanda → API de distribuição | MatchEvent | tópico match.events (partidas) | evento | ✅ pronto |
+| Motor de preço → API de distribuição | PriceUpdate (deltas e estados) | tópico prices.updates | odd | ✅ pronto |
 | Motor de preço → ClickHouse | histórico em lote | inserção assíncrona | odd | ✅ pronto |
-| API de distribuição → Sportsbooks | snapshot + deltas | WebSocket | odd | 🛠️ em construção |
+| API de distribuição → Sportsbooks | snapshot + deltas | WebSocket | odd | ✅ pronto |
 | Sportsbooks → API de distribuição | aposta | REST | aposta | 🛠️ em construção |
-| API de distribuição → Risco e liquidação | Bet | tópico bets.placed | aposta | ⏳ planejado |
-| Risco e liquidação → API de distribuição | BetDecision | tópico bets.decisions | controle, dados e telemetria | ⏳ planejado |
-| Risco e liquidação → PostgreSQL | ledger | SQL | controle, dados e telemetria | ⏳ planejado |
+| API de distribuição → Risco e liquidação | Bet | tópico bets.placed | aposta | 🛠️ em construção |
+| Risco e liquidação → API de distribuição | BetDecision | tópico bets.decisions | controle, dados e telemetria | 🛠️ em construção |
+| Risco e liquidação → PostgreSQL | ledger | SQL | controle, dados e telemetria | 🛠️ em construção |
 | BetBuilder → API de distribuição | combinada | HTTP interno | odd | ⏳ planejado |
 | CoPilot de IA → BetBuilder | combinação | tool calling | aposta | ⏳ planejado |
 | Console de trading → API de distribuição | suspender · ajustar | WebSocket | controle, dados e telemetria | ⏳ planejado |
 | Widget → API de distribuição | estatísticas | WebSocket | odd | ⏳ planejado |
 | Motor de preço → Grafana | traces e métricas | OTLP | controle, dados e telemetria | ✅ pronto |
-| API de distribuição → Grafana | traces e métricas | OTLP | controle, dados e telemetria | 🛠️ em construção |
+| API de distribuição → Grafana | traces e métricas | OTLP | controle, dados e telemetria | ✅ pronto |
 
 ### Cenários passo a passo
 
@@ -93,8 +93,8 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 1. **Gerador de partidas → Redpanda:** O gerador publica o lance com o header x-created-at-ns.
 2. **Redpanda → Motor de preço:** O motor consome o evento da partida, na ordem.
 3. **Motor de preço → Valkey:** O livro atual vai para o Valkey, fora do caminho crítico.
-4. **Motor de preço → API de distribuição:** Só as odds que mudaram saem, com sequência crescente. _(em construção, Fase 6)_
-5. **API de distribuição → Sportsbooks:** Cada sportsbook recebe o delta com a sua margem. _(em construção, Fase 6)_
+4. **Motor de preço → API de distribuição:** Só as odds que mudaram saem, com sequência crescente.
+5. **API de distribuição → Sportsbooks:** Cada sportsbook recebe o delta com a sua margem.
 
 **Gol → suspensão → nova precificação → reabertura**
 
@@ -102,15 +102,15 @@ Cada bolinha é uma mensagem. Os cenários se alternam: um lance comum, um gol q
 2. **Redpanda → Motor de preço:** O motor consome o gol e o entrega à máquina de estados.
 3. **Motor de preço → Ao vivo e suspensão:** Evento de perigo: a partida vai para SUSPENSO.
 4. **Ao vivo e suspensão → Redpanda:** SUSPENSO sai em markets.control antes de qualquer cálculo (~0,1 ms dentro do motor).
-5. **Motor de preço → API de distribuição:** O motor reprecifica e publica um snapshot; só depois sai ABERTO. _(em construção, Fase 6)_
-6. **API de distribuição → Sportsbooks:** Os sportsbooks recebem o snapshot reaberto. _(em construção, Fase 6)_
+5. **Motor de preço → API de distribuição:** O motor reprecifica e publica um snapshot; só depois sai ABERTO.
+6. **API de distribuição → Sportsbooks:** Os sportsbooks recebem o snapshot reaberto.
 
 **Uma aposta ao vivo**
 
-1. **Sportsbooks → API de distribuição:** O sportsbook manda a aposta com a odd que viu. _(em construção, Fase 6)_
-2. **API de distribuição → Risco e liquidação:** Depois do atraso ao vivo, o risco confere mercado, odd e limite. _(planejado, Fase 7)_
-3. **Risco e liquidação → PostgreSQL:** Aceita, a aposta entra no ledger. _(planejado, Fase 7)_
-4. **Risco e liquidação → API de distribuição:** A decisão volta ao sportsbook. _(planejado, Fase 7)_
+1. **Sportsbooks → API de distribuição:** O sportsbook manda a aposta com a odd que viu. _(em construção, Fase 7)_
+2. **API de distribuição → Risco e liquidação:** Depois do atraso ao vivo, o risco confere mercado, odd e limite. _(em construção, Fase 7)_
+3. **Risco e liquidação → PostgreSQL:** Aceita, a aposta entra no ledger. _(em construção, Fase 7)_
+4. **Risco e liquidação → API de distribuição:** A decisão volta ao sportsbook. _(em construção, Fase 7)_
 
 **Treino e publicação de parâmetros**
 
