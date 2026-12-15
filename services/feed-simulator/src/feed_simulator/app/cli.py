@@ -28,6 +28,10 @@ def parse_args(argv: Sequence[str] | None) -> dict[str, Any]:
     parser.add_argument("--speed", type=float, help="1 to 100 (x real time); 0 = unthrottled")
     parser.add_argument("--seed", type=int, help="random seed (same seed, same matches)")
     parser.add_argument("--minutes", type=int, help="match duration in simulated minutes")
+    parser.add_argument(
+        "--pre-match-s", dest="pre_match_s", type=float,
+        help="wall seconds between lineups and kick-off (pre-match prices)",
+    )  # fmt: skip
     parser.add_argument("--league", dest="league_path", help="league YAML file")
     parser.add_argument("--run-id", help="identifier mixed into match ids")
     parser.add_argument("--topic", help="Kafka topic")
@@ -43,6 +47,7 @@ def summary(stats: RunStats, settings: SimulatorSettings, run_id: str) -> dict[s
         "run_id": run_id,
         "seed": settings.seed,
         "speed": settings.speed,
+        "pre_match_s": settings.pre_match_s,
         "matches": stats.matches,
         "completed": stats.completed,
         "abandoned": stats.abandoned,
@@ -95,7 +100,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     stats = asyncio.run(
         run_matches(
             fixtures, league.rules, publisher, SystemClock(), settings.speed,
-            settings.flush_timeout_seconds, settings.lookahead_seconds,
+            settings.flush_timeout_seconds, settings.lookahead_seconds, settings.pre_match_s,
         )
     )  # fmt: skip
     result = summary(stats, settings, run_id)

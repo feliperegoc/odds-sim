@@ -86,3 +86,32 @@ def test_object_storage_buckets_exist_and_store_objects(settings: InfraSettings)
         assert s3.get_object(Bucket=bucket, Key=key)["Body"].read() == body
     finally:
         s3.delete_object(Bucket=bucket, Key=key)
+
+
+# Profiler traces and server logs filled `system.trace_log` (19 M rows) and `system.text_log`;
+# merging them used half of ClickHouse's memory and odds history inserts failed with
+# MEMORY_LIMIT_EXCEEDED at random (occurrence 39).
+HEAVY_SYSTEM_LOGS = ("trace_log", "text_log", "processors_profile_log", "asynchronous_metric_log")
+
+
+def test_clickhouse_does_not_grow_heavy_system_logs(clickhouse) -> None:  # type: ignore[no-untyped-def]
+    def rows() -> dict[str, int]:
+        found = clickhouse.query(
+            "SELECT table, sum(rows) FROM system.parts WHERE database = 'system' AND active "
+            "AND table IN {t:Array(String)} GROUP BY table",
+            parameters={"t": list(HEAVY_SYSTEM_LOGS)},
+        ).result_rows
+        return {table: int(count) for table, count in found}
+
+    clickhouse.command("SYSTEM FLUSH LOGS")
+    before = rows()
+    for _ in range(50):
+        clickhouse.query("SELECT sum(number) FROM numbers(200000)")
+    clickhouse.command("SYSTEM FLUSH LOGS")
+    assert rows() == before
+
+
+def test_clickhouse_keeps_system_logs_for_three_days(clickhouse) -> None:  # type: ignore[no-untyped-def]
+    for table in ("query_log", "part_log", "metric_log"):
+        create = clickhouse.command(f"SHOW CREATE TABLE system.{table}")
+        assert "TTL" in str(create) and "toIntervalDay(3)" in str(create), table

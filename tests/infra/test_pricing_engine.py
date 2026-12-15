@@ -140,6 +140,53 @@ def test_matches_through_redpanda_are_priced_in_numbered_deltas(settings: InfraS
     assert rows == sum(len(u.prices) for u in updates[any_match])
 
 
+class _Recording:
+    """Forwards to Kafka and remembers when each event went out."""
+
+    def __init__(self, inner: KafkaEventPublisher) -> None:
+        self.inner = inner
+        self.sent: list[tuple[MatchEvent, int]] = []
+
+    def publish(self, event: MatchEvent, occurred_at_ns: int) -> None:
+        self.sent.append((event, occurred_at_ns))
+        self.inner.publish(event, occurred_at_ns)
+
+    def flush(self, timeout_seconds: float):  # type: ignore[no-untyped-def]
+        return self.inner.flush(timeout_seconds)
+
+
+def test_engine_prices_during_the_pre_match_window(settings: InfraSettings) -> None:
+    """Bets before the kick-off need prices before it (ADR 0012, occurrence 36)."""
+    probe = Consumer({"bootstrap.servers": settings.kafka_bootstrap_servers, "group.id": "probe"})
+    start = _end_offsets(probe, settings)
+    probe.close()
+
+    league = load_league(DEFAULT_LEAGUE_PATH, minutes_override=4)
+    fixtures = plan_fixtures(league, 2, seed=36, run_id=f"pre-match-{uuid.uuid4()}")
+    publisher = _Recording(
+        KafkaEventPublisher(settings.kafka_bootstrap_servers, EVENTS, {"linger.ms": 0})
+    )
+    asyncio.run(
+        run_matches(
+            fixtures, league.rules, publisher, SystemClock(), speed=100, pre_match_seconds=2
+        )
+    )
+    ids = {f.match_id for f in fixtures}
+    updates = _consume_updates(settings, start, ids, wait_s=4)
+
+    assert set(updates) == ids
+    for match_id in ids:
+        lineups = [e for e, _ in publisher.sent
+                   if e.match_id == match_id and e.type is EventType.LINEUP_ANNOUNCED]  # fmt: skip
+        kick_off_ns = next(t for e, t in publisher.sent
+                           if e.match_id == match_id and e.type is EventType.KICK_OFF)  # fmt: skip
+        first = updates[match_id][0]
+        assert first.is_snapshot and first.sequence == 1
+        assert first.source_event_id == lineups[-1].event_id, "priced on the second lineup"
+        published_ns = first.published_at.seconds * 1_000_000_000 + first.published_at.nanos
+        assert published_ns < kick_off_ns, "the pre-match snapshot comes before the kick-off"
+
+
 def _event(
     match_id: str,
     seq: int,

@@ -105,16 +105,19 @@ fn command(state: MarketState, origin: &str) -> MarketStatus {
     }
 }
 
+/// Lineups and kick-off; returns the first snapshot, published pre-match once both lineups
+/// are known (ADR 0012).
 fn kick_off(engine: &mut Engine) -> PriceUpdate {
     step(engine, &lineup(1, Team::Home, "a"));
-    step(engine, &lineup(2, Team::Away, "b"));
+    let snapshot = step(engine, &lineup(2, Team::Away, "b"))
+        .1
+        .update
+        .expect("pre-match snapshot");
     step(
         engine,
         &event(3, MatchEventType::KickOff, Team::Unspecified, 0, (0, 0)),
-    )
-    .1
-    .update
-    .expect("snapshot")
+    );
+    snapshot
 }
 
 fn states(statuses: &[MarketStatus]) -> Vec<MarketState> {
@@ -125,7 +128,7 @@ fn states(statuses: &[MarketStatus]) -> Vec<MarketState> {
 }
 
 #[test]
-fn kick_off_publishes_a_numbered_snapshot_of_every_market() {
+fn the_first_publication_is_a_numbered_snapshot_of_every_market() {
     let mut engine = engine();
     let snapshot = kick_off(&mut engine);
     assert!(snapshot.is_snapshot);
@@ -548,4 +551,32 @@ fn every_transition_also_enters_the_price_stream_in_order() {
     assert_eq!(reopen.sequence, 4);
     assert_eq!(reopen.state_change.as_ref(), Some(&out.statuses_after[0]));
     assert_eq!(engine.book(MATCH).unwrap().sequence, 4);
+}
+
+#[test]
+fn prices_before_kick_off_once_both_lineups_are_known() {
+    let mut engine = engine();
+    let (_, first) = step(&mut engine, &lineup(1, Team::Home, "a"));
+    assert!(first.update.is_none(), "one lineup is not enough to price");
+
+    let (_, second) = step(&mut engine, &lineup(2, Team::Away, "b"));
+    let snapshot = second.update.expect("pre-match snapshot");
+    assert!(snapshot.is_snapshot);
+    assert_eq!(snapshot.sequence, 1);
+    assert_eq!(snapshot.prices.len(), 3 + 10 + 14 + 2 + 4);
+    let props = snapshot
+        .prices
+        .iter()
+        .filter(|p| p.market.as_ref().is_some_and(|m| !m.player_id.is_empty()))
+        .count();
+    assert_eq!(props, 4, "both player props are priced pre-match");
+
+    let (_, kick) = step(
+        &mut engine,
+        &event(3, MatchEventType::KickOff, Team::Unspecified, 0, (0, 0)),
+    );
+    assert!(
+        kick.update.is_none(),
+        "the kick-off does not move pre-match prices"
+    );
 }

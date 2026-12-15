@@ -28,6 +28,9 @@ class SimulatorSettings(BaseSettings):
     speed: float = Field(default=10.0, description="1 to 100; 0 runs as fast as possible")
     seed: int = 42
     minutes: int | None = Field(default=None, ge=2, le=150, description="overrides league rules")
+    pre_match_s: float = Field(
+        default=0.0, ge=0, le=3600, description="wall seconds between lineups and kick-off"
+    )
     league_path: Path = DEFAULT_LEAGUE_PATH
     run_id: str | None = None
     topic: str = "match.events"

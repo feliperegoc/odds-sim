@@ -105,3 +105,37 @@ def test_lookahead_does_not_change_events(league: League) -> None:
                 fixture.match_id, fixture.home, fixture.away, league.rules, Rng(fixture.seed)
             ).run()
             assert by_match[fixture.match_id] == direct, f"lookahead={lookahead}"
+
+
+def test_lineups_are_published_pre_match_s_before_kick_off(league: League) -> None:
+    """Rule 8 needs pre-match prices: lineups open a window before the kick-off (ADR 0012)."""
+    clock = FakeClock()
+    start = clock.now_ns()
+    publisher = InMemoryPublisher()
+    fixtures = plan_fixtures(league, 2, seed=1, run_id="pre-match")
+    asyncio.run(
+        run_matches(fixtures, league.rules, publisher, clock, speed=10, pre_match_seconds=5)
+    )
+
+    pre_ns = 5 * NS_PER_SECOND
+    for event, occurred_at_ns in publisher.published:
+        if event.type is EventType.LINEUP_ANNOUNCED:
+            assert occurred_at_ns == start
+        else:
+            assert occurred_at_ns == start + pre_ns + int(event.clock_seconds * NS_PER_SECOND / 10)
+    kick_offs = [t for e, t in publisher.published if e.type is EventType.KICK_OFF]
+    assert kick_offs == [start + pre_ns] * 2
+    minute_one = min(t for e, t in publisher.published if e.clock_seconds >= 60)
+    assert minute_one >= start + 11 * NS_PER_SECOND
+
+
+def test_pre_match_zero_keeps_the_old_schedule(league: League) -> None:
+    clock = FakeClock()
+    start = clock.now_ns()
+    publisher = InMemoryPublisher()
+    fixtures = plan_fixtures(league, 2, seed=1, run_id="no-pre-match")
+    asyncio.run(
+        run_matches(fixtures, league.rules, publisher, clock, speed=10, pre_match_seconds=0)
+    )
+    for event, occurred_at_ns in publisher.published:
+        assert occurred_at_ns == start + int(event.clock_seconds * NS_PER_SECOND / 10)

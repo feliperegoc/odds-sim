@@ -37,3 +37,7 @@ O conflito é este: se a pressão e os vermelhos alterarem a taxa, a média de g
 O limite de atraso do gerador (p99 < 50 ms com 500 partidas a 50×) saiu do teste de integração `test_500_matches_at_50x_lose_no_messages`. Na CI, com o mesmo código, o p99 oscilou entre passar e chegar a 72,6 ms, porque o runner é compartilhado e o motor consome os mesmos eventos durante o teste. O teste continua exigindo o que o `HANDOFF.md` pede: nenhuma mensagem perdida, duplicada ou fora de ordem.
 
 O atraso continua medido pelo `make bench-latency`, na seção `simulator.schedule_lag_ms` de `docs/benchmarks/*.json`. A meta de p99 < 50 ms com 500 partidas a 50× passa a ser comprovada na VM de benchmark (passo 12.5 do roteiro). Aprovado pelo usuário no checkpoint da Fase 5 (ocorrência 19 de `docs/ESTADO-ATUAL.md`).
+
+## Atualização (2026-12-15, Fase 7)
+
+O gerador ganhou uma janela antes do jogo (`--pre-match-s`, `SIM_PRE_MATCH_S`, padrão 0): as escalações saem no início da corrida e o resto da partida, a começar pelo `KICK_OFF`, sai `pre_match_s` segundos de relógio depois. Com velocidade 0 não há espera. Serve às apostas antes do jogo e ao CLV de fechamento (ADR 0012, ocorrência 36). Com o padrão 0, o calendário de publicação é o mesmo de antes.

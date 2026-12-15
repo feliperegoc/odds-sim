@@ -117,14 +117,25 @@ async fn serve(config: ApiConfig) -> anyhow::Result<()> {
         })
     };
 
+    // The process lives as long as the feed thread: if it dies (e.g. the broker was not up
+    // yet), exit with its error so the restart policy retries instead of answering 503.
+    let mut feed = tokio::task::spawn_blocking(move || feed_thread.join());
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    tokio::select! {
-        _ = tokio::signal::ctrl_c() => {},
-        _ = sigterm.recv() => {},
-    }
+    let ended = tokio::select! {
+        _ = tokio::signal::ctrl_c() => None,
+        _ = sigterm.recv() => None,
+        ended = &mut feed => Some(ended),
+    };
     stop.store(true, Ordering::Relaxed);
     reporter.abort();
-    match tokio::task::spawn_blocking(move || feed_thread.join()).await {
+    let result = match ended {
+        Some(ended) => ended,
+        None => feed.await,
+    };
+    if let Ok(Ok(Err(error))) = &result {
+        tracing::error!(error = format!("{error:#}"), "feed thread stopped");
+    }
+    match result {
         Ok(Ok(Ok(()))) => Ok(()),
         Ok(Ok(Err(error))) => Err(error),
         _ => anyhow::bail!("feed thread panicked"),

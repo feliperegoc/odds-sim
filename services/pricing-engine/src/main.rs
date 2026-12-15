@@ -73,14 +73,25 @@ async fn main() -> anyhow::Result<()> {
         })
     };
 
+    // The process lives as long as the pricing thread: if it dies (e.g. the broker was not up
+    // yet), exit with its error so the restart policy retries instead of serving a healthy,
+    // idle engine.
+    let mut pricing = tokio::task::spawn_blocking(move || pricing_thread.join());
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    tokio::select! {
-        _ = tokio::signal::ctrl_c() => {},
-        _ = sigterm.recv() => {},
-    }
+    let result = tokio::select! {
+        _ = tokio::signal::ctrl_c() => None,
+        _ = sigterm.recv() => None,
+        ended = &mut pricing => Some(ended),
+    };
     stop.store(true, Ordering::Relaxed);
     reporter.abort();
-    let result = tokio::task::spawn_blocking(move || pricing_thread.join()).await;
+    let result = match result {
+        Some(ended) => ended,
+        None => pricing.await,
+    };
+    if let Ok(Ok(Err(error))) = &result {
+        tracing::error!(error = format!("{error:#}"), "pricing thread stopped");
+    }
     let final_state = AppState {
         telemetry: Arc::clone(&telemetry),
         status,

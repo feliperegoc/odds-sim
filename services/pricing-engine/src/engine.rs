@@ -203,7 +203,7 @@ impl Engine {
                 emit_status(status, update);
                 self.counters.statuses += 1;
             }
-            reprice = decision.reprice && book.started;
+            reprice = decision.reprice && book.priceable();
         }
         if suspended {
             self.counters.suspensions += 1;
@@ -261,7 +261,7 @@ impl Engine {
             emit_status(command, update);
             self.counters.statuses += 1;
         }
-        if !decision.reprice || !book.started {
+        if !decision.reprice || !book.priceable() {
             return Outcome {
                 suspended,
                 ..Outcome::default()

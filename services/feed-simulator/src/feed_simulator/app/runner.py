@@ -118,11 +118,15 @@ async def run_matches(
     speed: float,
     flush_timeout_seconds: float = 30.0,
     lookahead_seconds: int = DEFAULT_LOOKAHEAD_SECONDS,
+    pre_match_seconds: float = 0.0,
 ) -> RunStats:
     """Plays every fixture concurrently.
 
     With speed > 0, an event at match clock c is published at start + c / speed seconds.
     With speed == 0, events are published as fast as possible.
+    With pre_match_seconds > 0 (and speed > 0), lineups go out at start and every other
+    event pre_match_seconds later, so the engine prices the match before the kick-off
+    (ADR 0012).
     """
     stats = RunStats(matches=len(fixtures))
 
@@ -142,11 +146,15 @@ async def run_matches(
         while not stream.exhausted and stream.simulated_until * 60 < lookahead_seconds:
             stream.simulate_next_block()
     start_ns = clock.now_ns()
+    pre_match_ns = int(pre_match_seconds * NS_PER_SECOND) if speed > 0 else 0
+    kick_off_ns = start_ns + pre_match_ns
 
     def due_ns_of(event: MatchEvent) -> int:
-        if speed > 0:
-            return start_ns + int(event.clock_seconds * NS_PER_SECOND / speed)
-        return start_ns
+        if speed <= 0:
+            return start_ns
+        if event.type is EventType.LINEUP_ANNOUNCED:
+            return start_ns
+        return kick_off_ns + int(event.clock_seconds * NS_PER_SECOND / speed)
 
     # One scheduler for every match: a priority queue ordered by due time holds the next
     # event of each match, so a burst due at the same instant (all kick-offs, all half
@@ -173,7 +181,7 @@ async def run_matches(
             if queue[0][0] - now_ns < IDLE_THRESHOLD_NS:
                 return
             minute, index = ahead[0]
-            match_clock = (now_ns - start_ns) * speed / NS_PER_SECOND
+            match_clock = max(0, now_ns - kick_off_ns) * speed / NS_PER_SECOND
             if minute * 60 >= match_clock + lookahead_seconds:
                 return
             heapq.heappop(ahead)

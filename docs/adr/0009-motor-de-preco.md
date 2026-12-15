@@ -55,3 +55,9 @@ O host estava com 5,8 GB de swap em uso. O motor responde por 0,30 ms do p99; o 
 
 - **Teste de latência:** `make bench-latency` mede o caminho crítico inteiro dentro da rede do Compose (ADR 0001) e grava o resultado em `docs/benchmarks/`, com o estado de memória do host.
 - **Limite local da meta:** neste Mac com Docker Desktop, um único salto pelo Redpanda já tem p99 entre 1,1 e 3,4 ms (`scripts/bench/broker_baseline.py`), e o broker registrou pausas de até 1,4 s sob pressão de memória. Por isso a meta de p99 < 2 ms de ponta a ponta, que inclui dois saltos, depende de uma máquina Linux dedicada (Fase 12) ou de um host sem pressão de memória. Ver o checkpoint da Fase 4.
+
+## Atualização (2026-12-15, Fase 7)
+
+O motor precifica a partir do momento em que as duas escalações são conhecidas, antes do `KICK_OFF`: o primeiro snapshot (sequência 1) sai na segunda escalação, com o 1X2, os totais, o handicap, ambas marcam e as duas props de jogador, no estado de minuto 0. O `KICK_OFF` não muda probabilidades e não gera delta. Comandos de trader e reaberturas também reprecificam nessa janela (`MatchBook::priceable`). Decisão do usuário no ADR 0012 (ocorrência 36).
+
+Também desde a Fase 7, o processo sai com erro quando a thread de preços termina (por exemplo, se subiu antes do broker), e a política de reinício do contêiner tenta de novo; antes ele ficava saudável e parado (ocorrência 38).

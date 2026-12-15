@@ -46,3 +46,6 @@ libs/python/odds-proto/src/oddsim/**/*_pb2.pyi
 
 # browser automation artifacts
 .playwright-mcp/
+
+# Agent scratch space (plan ledgers and briefs)
+.superpowers/

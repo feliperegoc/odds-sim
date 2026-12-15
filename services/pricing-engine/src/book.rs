@@ -128,7 +128,12 @@ impl MatchBook {
                 } else {
                     self.away_lineup = lineup;
                 }
-                Applied::Ignore
+                // Both lineups open the pre-match window: price before the kick-off (ADR 0012).
+                if self.priceable() {
+                    Applied::Reprice
+                } else {
+                    Applied::Ignore
+                }
             }
             MatchEventType::KickOff => {
                 self.started = true;
@@ -173,6 +178,11 @@ impl MatchBook {
             _ if self.started => Applied::Reprice,
             _ => Applied::Ignore,
         }
+    }
+
+    /// Prices exist from the moment both lineups are known (pre-match) or the match started.
+    pub fn priceable(&self) -> bool {
+        self.started || (!self.home_lineup.is_empty() && !self.away_lineup.is_empty())
     }
 
     fn state(&self) -> MatchState {

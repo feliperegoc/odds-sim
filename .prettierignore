@@ -11,3 +11,6 @@ README.md
 docs/benchmarks/
 # Generated from the distribution API code (make openapi); checked by a Rust test.
 docs/api/openapi.json
+
+# Agent scratch space (plan ledgers and briefs)
+.superpowers/
