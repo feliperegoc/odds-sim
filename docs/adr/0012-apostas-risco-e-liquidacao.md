@@ -95,7 +95,7 @@ O que já existe e pesa no desenho:
 - **Fim normal (`FULL_TIME`):** cada aposta aberta vira ganha, perdida ou push pelo placar final. Handicap asiático de linha inteira empatado é push; linhas de meio gol não têm push (as linhas são de meio em meio gol, de −1,5 a +1,5; não há linhas de quarto).
 - **Prop de jogador:** anulada (`PLAYER_DID_NOT_PLAY`) se o jogador não estava na escalação nem entrou por substituição; senão, ganha se marcou.
 - **Abandono (`ABANDONED`):** apostas em mercados já decididos liquidam pelo que aconteceu (mais de 0,5 com um gol feito, ambas marcam com as duas marcando, prop com o jogador tendo marcado); as demais são anuladas (`MATCH_ABANDONED`). O estado da partida no Kafka continua o do motor (`VOIDED`, um por partida, regra 5); o resultado de cada aposta é por aposta. Na tabela `markets` do Postgres, que é por mercado, o risco leva o mercado decidido a `CLOSED → SETTLED` e o não decidido a `VOIDED`, dentro das transições que o gatilho já permite.
-- **Partida descartada por inatividade (ocorrência 18, passo 7.8):** a decidir com o usuário. **Proposta:** sem mensagem do feed por 3 h (o mesmo TTL do motor), o risco trata como abandono pela regra acima, com o próprio temporizador (o motor descarta a partida sem publicar nada) e publica `VOIDED` em `markets.control`.
+- **Partida descartada por inatividade (ocorrência 18):** decisão do usuário em 2026-12-15: sem mensagem do feed por 3 h (o mesmo TTL do motor), o risco trata como abandono pela regra acima, com o próprio temporizador (o motor descarta a partida sem publicar nada) e publica `VOIDED` em `markets.control`.
 - Depois de liquidar, o risco publica `Settlement` de cada aposta num tópico novo, `bets.settlements` (chave `match_id`). No fim normal, publica `SETTLED` em `markets.control` com origem `risk-settlement` (a partida já está em `CLOSED`); no abandono, a partida já está em `VOIDED` pelo motor e não há comando novo.
 
 ### 8. Relatório e testes
@@ -111,10 +111,12 @@ O que já existe e pesa no desenho:
 - Tópico `bets.settlements` (6 partições, `delete`) em `scripts/create-topics.sh`.
 - `buf lint` e `buf breaking` a cada mudança.
 
-## Em aberto (perguntas ao usuário)
+## Decisões do usuário sobre o que estava em aberto (2026-12-15)
 
-1. **Período antes do jogo.** Os itens 3.3, 5 e 8 supõem apostas antes do início, mas hoje não há preço antes do `KICK_OFF`. **Proposta:** o gerador ganha uma janela antes do jogo (`--pre-match-s`, com a escalação no início dela) e o motor precifica a partir da escalação, com a partida ainda sem começar (`pricing-core` já tem `is_pre_match`). Muda o gerador (Fase 2) e o motor (Fases 4 e 5), com os testes deles.
-2. **Partida descartada por inatividade** (item 7, ocorrência 18).
+1. **Período antes do jogo: sim.** O gerador ganha uma janela antes do jogo (`--pre-match-s`, com a escalação no início dela) e o motor precifica a partir da escalação, com a partida ainda sem começar (`pricing-core` já tem `is_pre_match`). Muda o gerador (Fase 2) e o motor (Fases 4 e 5), com os testes deles (ocorrência 36).
+2. **Partida descartada por inatividade: é abandono.** Sem mensagem do feed por 3 h, o risco aplica a regra de abandono do item 7, com o próprio temporizador, e publica `VOIDED` em `markets.control`.
+
+## Consequências
 
 - O caminho da aposta ao vivo tem pelo menos 3 s por regra; antes do jogo, o custo é API → Kafka → risco → Postgres → Kafka → API, medido no k6.
 - A margem por cliente passa a ser código comum de API e risco: os dois calculam a mesma odd.
