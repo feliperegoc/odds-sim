@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/client-pricing", "crates/live-control", "crates/odds-book", "crates/odds-proto", "crates/pricing-core", "services/distribution-api", "services/pricing-engine"]
+members = ["crates/client-pricing", "crates/live-control", "crates/odds-book", "crates/odds-proto", "crates/pricing-core", "services/distribution-api", "services/pricing-engine", "services/risk-settlement"]
 
 [workspace.package]
 edition = "2024"

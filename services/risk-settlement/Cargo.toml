@@ -1,0 +1,16 @@
+[package]
+name = "risk-settlement"
+version = "0.1.0"
+description = "Decides bets, tracks exposure, keeps the ledger and settles matches (ADR 0012)"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+odds-proto = { path = "../../crates/odds-proto" }
+
+[dev-dependencies]
+proptest = "1"
