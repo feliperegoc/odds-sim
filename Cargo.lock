@@ -371,6 +371,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
+name = "client-pricing"
+version = "0.1.0"
+dependencies = [
+ "odds-proto",
+ "pricing-core",
+ "proptest",
+]
+
+[[package]]
 name = "cmov"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -586,6 +595,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
+ "client-pricing",
  "ed25519-dalek",
  "figment",
  "futures-util",

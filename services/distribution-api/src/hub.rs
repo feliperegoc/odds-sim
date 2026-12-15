@@ -18,7 +18,7 @@ use pbjson_types::Timestamp;
 use prost::Message as _;
 
 use crate::clients::ClientConfig;
-use crate::margin::{ClientMargin, group_by_market, price_market};
+use client_pricing::{ClientMargin, group_by_market, price_market};
 
 /// What changed in the book of one match, numbered with the match's API sequence.
 #[derive(Debug, Clone, PartialEq)]

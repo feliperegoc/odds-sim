@@ -1,0 +1,17 @@
+[package]
+name = "client-pricing"
+version = "0.1.0"
+description = "Each sportsbook's odds from the engine's fair probabilities, shared by the distribution API and risk (ADR 0011 item 5, ADR 0012)"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+odds-proto = { path = "../odds-proto" }
+pricing-core = { path = "../pricing-core" }
+
+[dev-dependencies]
+proptest = "1"

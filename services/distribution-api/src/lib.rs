@@ -10,5 +10,4 @@ pub mod fixtures;
 pub mod http;
 pub mod hub;
 pub mod latency;
-pub mod margin;
 pub mod ws;
