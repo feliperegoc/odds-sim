@@ -16,6 +16,7 @@ TOPICS=(
   markets.control:delete
   bets.placed:delete
   bets.decisions:delete
+  bets.settlements:delete
   models.parameters:compact
   simulator.heartbeat:delete
   engine.checkpoints:compact

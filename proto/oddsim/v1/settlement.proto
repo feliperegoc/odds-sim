@@ -31,7 +31,8 @@ enum VoidReason {
   VOID_REASON_MARKET_VOIDED = 3;
 }
 
-// Settlement of one bet. Published after the match ends.
+// Settlement of one bet. Topic `bets.settlements`, keyed by match_id, published after the
+// match ends (ADR 0012).
 message Settlement {
   // Bet identifier (UUID).
   string bet_id = 1;

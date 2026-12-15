@@ -37,7 +37,7 @@ def test_migrations_go_down_and_up_cleanly(settings: InfraSettings, compose: lis
     assert _tables(settings) == EXPECTED_TABLES
 
     version = run_compose(compose, "run", "--rm", "migrate", "version")
-    assert version.stderr.strip().splitlines()[-1] == "5"
+    assert version.stderr.strip().splitlines()[-1] == "7"
 
 
 # --------------------------------------------------------------------------- fixtures
@@ -199,8 +199,31 @@ def test_accepted_bet_requires_accepted_odds(pg: psycopg.Connection) -> None:
         pg.execute(
             """
             INSERT INTO bets (client_id, bettor_id, market_id, selection_id, requested_odds,
-                              stake_minor, currency, is_live, status, placed_at)
-            VALUES (%s, %s, %s, 'HOME', 2.10, 1000, 'EUR', false, 'ACCEPTED', now())
+                              stake_minor, currency, is_live, status, placed_at, request_hash)
+            VALUES (%s, %s, %s, 'HOME', 2.10, 1000, 'EUR', false, 'ACCEPTED', now(), '\\x01')
+            """,
+            (client_id, bettor_id, market_id),
+        )
+
+
+def test_bettor_ml_factor_defaults_to_one(pg: psycopg.Connection) -> None:
+    """The ML multiplier stays neutral until the ML wins against the CLV rule (ADR 0012)."""
+    bettor_id = _bettor(pg, _client(pg))
+    row = pg.execute("SELECT ml_factor FROM bettors WHERE id = %s", (bettor_id,)).fetchone()
+    assert row is not None and row[0] == 1
+
+
+def test_bet_requires_its_request_hash(pg: psycopg.Connection) -> None:
+    """A resent bet_id is compared by request hash, so every bet must store one (ADR 0012)."""
+    client_id = _client(pg)
+    bettor_id = _bettor(pg, client_id)
+    market_id = _market(pg)
+    with pytest.raises(errors.NotNullViolation, match="request_hash"):
+        pg.execute(
+            """
+            INSERT INTO bets (client_id, bettor_id, market_id, selection_id, requested_odds,
+                              stake_minor, currency, is_live, placed_at, request_hash)
+            VALUES (%s, %s, %s, 'HOME', 2.10, 1000, 'EUR', false, now(), NULL)
             """,
             (client_id, bettor_id, market_id),
         )

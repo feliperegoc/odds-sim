@@ -20,6 +20,7 @@ from oddsim.v1 import (
     match_event_pb2,
     model_parameters_pb2,
     price_update_pb2,
+    settlement_pb2,
     simulator_heartbeat_pb2,
 )
 
@@ -102,6 +103,20 @@ def _bet_decision(match_id: str) -> Message:
         status=bet_pb2.BET_DECISION_STATUS_REJECTED,
         reason=bet_pb2.BET_REJECTION_REASON_MARKET_SUSPENDED,
         decided_at=_now(),
+        client_id=str(uuid.uuid4()),
+    )
+
+
+def _settlement(match_id: str) -> Message:
+    return settlement_pb2.Settlement(
+        bet_id=str(uuid.uuid4()),
+        match_id=match_id,
+        market=common_pb2.MarketKey(
+            match_id=match_id, market_type=common_pb2.MARKET_TYPE_MATCH_RESULT
+        ),
+        outcome=settlement_pb2.SETTLEMENT_OUTCOME_WON,
+        payout_minor=2100,
+        settled_at=_now(),
     )
 
 
@@ -141,6 +156,7 @@ MESSAGES: dict[str, Callable[[str], Message]] = {
     "markets.control": _market_status,
     "bets.placed": _bet,
     "bets.decisions": _bet_decision,
+    "bets.settlements": _settlement,
     "models.parameters": _model_parameters,
     "simulator.heartbeat": _heartbeat,
     "engine.checkpoints": _checkpoint,

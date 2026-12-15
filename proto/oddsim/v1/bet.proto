@@ -12,7 +12,8 @@ message Bet {
   string bet_id = 1;
   // Sportsbook (B2B client) that sent the bet.
   string client_id = 2;
-  // Bettor inside the client (pseudonymous, fake data only).
+  // Bettor reference inside the client (pseudonymous, fake data only). Risk maps
+  // (client_id, bettor_id) to its own bettor record (ADR 0012).
   string bettor_id = 3;
   // Market the bet is on.
   MarketKey market = 4;
@@ -72,4 +73,6 @@ message BetDecision {
   int64 max_stake_minor = 6;
   // Time the decision was made.
   google.protobuf.Timestamp decided_at = 7;
+  // Sportsbook (B2B client) that sent the bet, for reports and audit.
+  string client_id = 8;
 }
