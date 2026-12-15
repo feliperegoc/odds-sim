@@ -58,10 +58,7 @@ fn the_market_of_a_selection_is_the_latest_of_each_of_its_selections() {
     );
     state.apply_price(&update(vec![price("DRAW", 0.003, true)]), 2_000);
     let market = state.market(&home());
-    let ids: Vec<_> = market
-        .iter()
-        .map(|p| (p.selection_id.as_str(), p.withdrawn))
-        .collect();
+    let ids: Vec<_> = market.iter().map(|(id, p)| (*id, p.withdrawn)).collect();
     assert_eq!(ids, vec![("AWAY", false), ("DRAW", true), ("HOME", false)]);
 }
 
@@ -87,4 +84,17 @@ fn price_at_and_first_price_after_follow_time() {
         0.6
     );
     assert!(state.first_price_after(&home(), "HOME", 3_000).is_none());
+}
+
+#[test]
+fn a_price_point_keeps_only_what_risk_needs() {
+    // 1,127 replayed matches took 170 of 192 MiB with whole proto messages stored per price.
+    assert!(std::mem::size_of::<crate::domain::PricePoint>() <= 32);
+    let mut state = MatchState::new("m-1");
+    state.apply_price(&update(vec![price("HOME", 0.5, false)]), 1_000);
+    let point = state.latest(&home(), "HOME").unwrap();
+    assert_eq!(
+        (point.at_ns, point.probability, point.odds, point.withdrawn),
+        (1_000, 0.5, 2.0, false)
+    );
 }

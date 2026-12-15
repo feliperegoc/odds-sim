@@ -2145,8 +2145,19 @@ dependencies = [
 name = "risk-settlement"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "axum",
+ "figment",
  "odds-proto",
  "proptest",
+ "prost",
+ "rdkafka",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-postgres",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

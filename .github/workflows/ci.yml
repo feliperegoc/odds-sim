@@ -44,6 +44,8 @@ jobs:
         run: docker buildx build --platform linux/amd64 -f services/pricing-engine/Dockerfile .
       - name: Build the distribution API (linux/amd64)
         run: docker buildx build --platform linux/amd64 -f services/distribution-api/Dockerfile .
+      - name: Build risk and settlement (linux/amd64)
+        run: docker buildx build --platform linux/amd64 -f services/risk-settlement/Dockerfile .
 
   python:
     name: Python (ruff, black, mypy, pytest)
@@ -127,17 +129,17 @@ jobs:
           echo "make up took $(( $(date +%s) - start ))s"
       - name: Train a model for the pricing engine
         run: make history SEASONS=10 && make train
-      - name: Build and start the pricing engine and the distribution API
-        run: make api-up
+      - name: Build and start the pricing engine, the distribution API and risk
+        run: make api-up && make risk-up
       - run: make test-infra
       - name: Service status and memory
         if: always()
         run: |
-          docker compose --profile obs --profile quant --profile engine ps
+          docker compose --profile obs --profile quant --profile engine --profile api --profile risk ps
           docker stats --no-stream
       - name: Logs on failure
         if: failure()
-        run: docker compose --profile obs --profile quant --profile engine logs --tail 100
+        run: docker compose --profile obs --profile quant --profile engine --profile api --profile risk logs --tail 100
       - name: make down
         if: always()
         run: make down

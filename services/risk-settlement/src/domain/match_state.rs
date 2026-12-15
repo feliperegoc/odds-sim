@@ -2,16 +2,27 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use odds_proto::v1::{MarketType, MatchEvent, MatchEventType, PriceUpdate, SelectionPrice, Team};
+use odds_proto::v1::{MarketType, MatchEvent, MatchEventType, PriceUpdate, Team};
 
 /// Where the match is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Phase {
     #[default]
     PreMatch,
     Live,
     Finished,
     Abandoned,
+}
+
+/// One price of a selection, as read: only what risk needs (the proto message per price
+/// took most of the memory with a few hundred matches).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PricePoint {
+    pub at_ns: i64,
+    pub probability: f64,
+    pub odds: f64,
+    pub withdrawn: bool,
 }
 
 /// A market of one match, hashable (line in thousandths of a goal).
@@ -48,7 +59,7 @@ pub struct MatchState {
     pub scorers: HashMap<String, u32>,
     pub last_seen_ns: i64,
     /// Every price read, per selection, with the time it was read, oldest first.
-    prices: HashMap<MarketRef, BTreeMap<String, Vec<(i64, SelectionPrice)>>>,
+    prices: HashMap<MarketRef, BTreeMap<String, Vec<PricePoint>>>,
     /// Scorers in order per side, so a goal overturned by VAR can be taken back.
     home_goal_scorers: Vec<String>,
     away_goal_scorers: Vec<String>,
@@ -129,34 +140,34 @@ impl MatchState {
                 .or_default()
                 .entry(price.selection_id.clone())
                 .or_default()
-                .push((at_ns, price.clone()));
+                .push(PricePoint {
+                    at_ns,
+                    probability: price.probability,
+                    odds: price.odds,
+                    withdrawn: price.withdrawn,
+                });
         }
     }
 
-    pub fn latest(&self, market: &MarketRef, selection: &str) -> Option<&SelectionPrice> {
-        self.history(market, selection)?.last().map(|(_, p)| p)
+    pub fn latest(&self, market: &MarketRef, selection: &str) -> Option<&PricePoint> {
+        self.history(market, selection)?.last()
     }
 
     /// Latest price of every selection of the market, ordered by selection id.
-    pub fn market(&self, market: &MarketRef) -> Vec<&SelectionPrice> {
+    pub fn market(&self, market: &MarketRef) -> Vec<(&str, &PricePoint)> {
         self.prices.get(market).map_or_else(Vec::new, |selections| {
             selections
-                .values()
-                .filter_map(|history| history.last().map(|(_, p)| p))
+                .iter()
+                .filter_map(|(id, history)| history.last().map(|p| (id.as_str(), p)))
                 .collect()
         })
     }
 
     /// Price in force at `at_ns`.
-    pub fn price_at(
-        &self,
-        market: &MarketRef,
-        selection: &str,
-        at_ns: i64,
-    ) -> Option<&SelectionPrice> {
+    pub fn price_at(&self, market: &MarketRef, selection: &str, at_ns: i64) -> Option<&PricePoint> {
         let history = self.history(market, selection)?;
-        let index = history.partition_point(|(at, _)| *at <= at_ns);
-        index.checked_sub(1).map(|i| &history[i].1)
+        let index = history.partition_point(|p| p.at_ns <= at_ns);
+        index.checked_sub(1).map(|i| &history[i])
     }
 
     /// First price read strictly after `at_ns`.
@@ -165,13 +176,13 @@ impl MatchState {
         market: &MarketRef,
         selection: &str,
         at_ns: i64,
-    ) -> Option<&SelectionPrice> {
+    ) -> Option<&PricePoint> {
         let history = self.history(market, selection)?;
-        let index = history.partition_point(|(at, _)| *at <= at_ns);
-        history.get(index).map(|(_, p)| p)
+        let index = history.partition_point(|p| p.at_ns <= at_ns);
+        history.get(index)
     }
 
-    fn history(&self, market: &MarketRef, selection: &str) -> Option<&Vec<(i64, SelectionPrice)>> {
+    fn history(&self, market: &MarketRef, selection: &str) -> Option<&Vec<PricePoint>> {
         self.prices.get(market)?.get(selection)
     }
 

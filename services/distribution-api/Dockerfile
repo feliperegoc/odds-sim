@@ -11,6 +11,7 @@ COPY proto proto
 COPY crates crates
 COPY services/pricing-engine services/pricing-engine
 COPY services/distribution-api services/distribution-api
+COPY services/risk-settlement services/risk-settlement
 RUN cargo build --release --locked -p distribution-api \
     && cp "$(find target -type f -name distribution-api -perm -u+x | grep /release/ | head -n1)" /distribution-api
 

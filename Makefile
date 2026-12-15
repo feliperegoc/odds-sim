@@ -25,7 +25,7 @@ SEASONS ?= 30
 HISTORY_SEED ?= 2024
 
 .PHONY: help doctor setup lint fmt test test-py test-rs test-ts test-all \
-        proto proto-lint proto-breaking up down ps migrate-up migrate-down \
+        proto proto-lint proto-breaking up down ps migrate-up migrate-down risk-up \
         test-infra test-slow test-parity typecheck docs docs-check check-images history bench-latency engine-up api-up openapi e2e bench load report sim train
 
 help: ## List available targets
@@ -163,6 +163,9 @@ openapi: ## Regenerate docs/api/openapi.json from the distribution API code
 
 api-up: ## Build and start the distribution API, its Envoy gateway and the engine (profiles engine, api)
 	$(COMPOSE) --profile engine --profile api up -d --build --wait pricing-engine distribution-api gateway
+
+risk-up: ## Build and start risk and settlement with the engine (profiles engine, risk)
+	$(COMPOSE) --profile engine --profile risk up -d --build --wait pricing-engine risk-settlement
 
 load: ## k6 load tests: SCENARIO=ws-1000|ws-ramp, TARGET=gateway|api, FORMAT=mixed|json|binary
 	SCENARIO=$(or $(SCENARIO),ws-1000) TARGET=$(TARGET) FORMAT=$(FORMAT) ./scripts/load/run.sh
